@@ -79,6 +79,19 @@ describe("Quote API", () => {
     const statement = quote.statement`return 42;`;
     expect(statement.type).toBe("ReturnStatement");
   });
+
+  it("replaces holes in arrays and nested objects", () => {
+    const factory = createASTFactory({ macroId, span });
+    const node = quote`[${factory.literal(1)}, { a: ${factory.literal(2)} }]`;
+    expect(evaluateExpression(node).value).toEqual([1, { a: 2 }]);
+  });
+
+  it("reports hole context mismatches", () => {
+    const factory = createASTFactory({ macroId, span });
+    expect(() => quote.statement`const a = ${factory.literal(1)};`).toThrow();
+    expect(() => quote.declaration`const a = ${factory.literal(1)};`).toThrow();
+    expect(() => quote`${factory.return()}`).toThrow();
+  });
 });
 
 describe("AST tree helpers", () => {

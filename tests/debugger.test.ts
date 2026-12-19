@@ -1,5 +1,6 @@
 import { PassThrough } from "node:stream";
 import { createServer } from "node:http";
+import { connect } from "node:net";
 import WebSocket from "ws";
 import { describe, expect, it } from "vitest";
 import {
@@ -377,6 +378,46 @@ describe("debug protocol methods", () => {
   });
 });
 
+describe("debug protocol validation", () => {
+  it("handles batches, notifications, listeners and optional breakpoint fields", async () => {
+    const controller = createDebugController({ enabled: true, sessionId: "protocol-validation" });
+    const protocol = new DebugProtocol(controller);
+    const broken = protocol.onNotification(() => {
+      throw new Error("broken listener");
+    });
+    controller.emit("event", {});
+    expect(await protocol.handle([])).toBeUndefined();
+    expect(await protocol.handle(1)).toMatchObject({ error: { code: -32600 } });
+    expect(await protocol.handle({})).toBeUndefined();
+    expect(await protocol.handle({ method: "jsmacro/getStatus" })).toBeUndefined();
+    const breakpoint = (await protocol.handle({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "jsmacro/setBreakpoint",
+      params: {
+        file: "src/app.js",
+        line: 1,
+        column: 2,
+        condition: "true",
+        macroId: "macro",
+        type: "macroExpanded",
+        callCount: 2,
+        chainContains: ["a", 1],
+        inputPattern: { kind: "call" },
+      },
+    })) as any;
+    const cleared = (await protocol.handle({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "jsmacro/clearBreakpoint",
+      params: { id: breakpoint.result.id },
+    })) as any;
+    expect(cleared.result.cleared).toBe(true);
+    broken();
+    protocol.dispose();
+  });
+});
+
 describe("debug protocol extras", () => {
   it("handles source map, variables, stack and evaluate methods", async () => {
     const controller = createDebugController({ enabled: true, sessionId: "protocol-extras" });
@@ -526,6 +567,82 @@ describe("debug controller branches", () => {
     const missing = controller.getVariables("missing");
     expect(missing).toBeDefined();
     expect(controller.evaluate({ expression: "1 + 2" })).toBeDefined();
+  });
+});
+
+describe("debug transport extra branches", () => {
+  it("serves sse, notifications and rejects invalid upgrades", async () => {
+    const controller = createDebugController({ enabled: true, sessionId: "transport-extra" });
+    const protocol = new DebugProtocol(controller);
+    const server = await startDebugServer(protocol, { port: 0 });
+    const base = `http://127.0.0.1:${server.port}`;
+
+    const abort = new AbortController();
+    const events = await fetch(`${base}/events`, { signal: abort.signal });
+    expect(events.headers.get("content-type")).toContain("text/event-stream");
+    abort.abort();
+
+    const notification = await fetch(base, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", method: "jsmacro/event", params: {} }),
+    });
+    expect(notification.status).toBe(204);
+
+    await new Promise<void>((resolve) => {
+      const socket = connect(server.port, "127.0.0.1", () => {
+        socket.write(
+          "GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+        );
+      });
+      socket.on("close", () => resolve());
+    });
+
+    await server.close();
+    protocol.dispose();
+  });
+
+  it("parses large websocket frames", async () => {
+    const controller = createDebugController({ enabled: true, sessionId: "ws-large" });
+    const protocol = new DebugProtocol(controller);
+    const server = await startDebugServer(protocol, { port: 0 });
+    const socket = new WebSocket(server.wsUrl);
+    await new Promise<void>((resolve, reject) => {
+      socket.on("open", () => resolve());
+      socket.on("error", reject);
+    });
+    const messages: any[] = [];
+    socket.on("message", (data) => messages.push(JSON.parse(String(data))));
+    const big = "x".repeat(70000);
+    socket.send(
+      JSON.stringify({ jsonrpc: "2.0", id: 9, method: "jsmacro/getStatus", params: { big } }),
+    );
+    for (let attempt = 0; attempt < 100 && messages.length === 0; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(messages[0].result).toBeDefined();
+    socket.close();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await server.close();
+    protocol.dispose();
+  });
+
+  it("handles stdio defaults, blank lines and broken output", () => {
+    const controller = createDebugController({ enabled: true, sessionId: "stdio-extra" });
+    const protocol = new DebugProtocol(controller);
+    const defaults = attachStdioProtocol(protocol);
+    defaults.close();
+
+    const input = new PassThrough();
+    const output = new PassThrough();
+    output.write = (() => {
+      throw new Error("broken pipe");
+    }) as any;
+    const handle = attachStdioProtocol(protocol, { input, output });
+    input.write("\n");
+    controller.emit("event", { value: 1 });
+    handle.close();
+    protocol.dispose();
   });
 });
 
