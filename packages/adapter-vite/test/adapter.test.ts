@@ -90,4 +90,41 @@ describe("vite adapter", () => {
     expect(result?.code).toContain("const value = 1");
     rmSync(root, { recursive: true, force: true });
   });
+
+  it("handles optional hooks, watcher events and module graph variants", async () => {
+    const root = join(tmpdir(), `jsmacro-vite-branches-${Date.now()}`);
+    mkdirSync(root, { recursive: true });
+    const configPath = join(root, "jsmacro.config.js");
+    writeFileSync(configPath, "export default { macros: {}, cache: { enabled: false } };\n");
+    const plugin = jsmacro({ configFile: configPath, hmr: true });
+    plugin.configResolved?.({});
+    plugin.configureServer?.({} as any);
+    let listener: ((file: string) => void) | undefined;
+    plugin.configureServer?.({
+      watcher: {
+        add: () => undefined,
+        on: (_event, handler) => {
+          listener = handler;
+        },
+      },
+    } as any);
+    listener?.(join(root, "other.js"));
+    listener?.(configPath);
+    expect(
+      plugin.handleHotUpdate?.({ file: join(root, "other.js"), server: {} as any }),
+    ).toBeUndefined();
+    expect(
+      plugin.handleHotUpdate?.({
+        file: configPath,
+        server: { moduleGraph: { invalidateAll: () => undefined } } as any,
+      }),
+    ).toEqual([]);
+    expect(plugin.handleHotUpdate?.({ file: configPath, server: {} as any })).toEqual([]);
+    expect(
+      await plugin.transform("const x = 1;", join(root, "node_modules", "pkg", "a.js")),
+    ).toBeNull();
+    const queryResult = await plugin.transform("const x = 1;", `${configPath}?t=1`);
+    expect(queryResult?.code).toContain("const x = 1");
+    rmSync(root, { recursive: true, force: true });
+  });
 });
