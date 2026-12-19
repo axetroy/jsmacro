@@ -1,4 +1,5 @@
 import { PassThrough } from "node:stream";
+import WebSocket from "ws";
 import { describe, expect, it } from "vitest";
 import {
   attachStdioProtocol,
@@ -316,9 +317,7 @@ describe("debug protocol transports", () => {
     const server = await startDebugServer(protocol, { port: 0 });
     const client = createDebugClient({ port: server.port, timeoutMs: 5000 });
 
-    const socket = new (globalThis as unknown as { WebSocket: new (url: string) => any }).WebSocket(
-      server.wsUrl,
-    );
+    const socket = new WebSocket(server.wsUrl);
     const wsMessages: Array<Record<string, unknown>> = [];
     socket.addEventListener("message", (event: { data: string }) => {
       wsMessages.push(JSON.parse(event.data) as Record<string, unknown>);
