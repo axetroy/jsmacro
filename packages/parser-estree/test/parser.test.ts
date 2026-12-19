@@ -15,6 +15,18 @@ describe("parser adapter", () => {
     expect(program.body.length).toBeGreaterThan(0);
   });
 
+  it("preserves comments", () => {
+    const parser = createParserAdapter();
+    const program = parser.parse(`// line comment\nconst x = 1; /* block */`, {
+      sourceId: "test.js",
+      filePath: "test.js",
+      sourceType: "module",
+      plugins: [],
+      config: {} as never,
+    });
+    expect((program as any).comments?.length).toBeGreaterThan(0);
+  });
+
   it("rejects TypeScript syntax", () => {
     const parser = createParserAdapter();
     expect(() =>

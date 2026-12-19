@@ -310,6 +310,72 @@ describe("debug controller", () => {
   });
 });
 
+describe("debug protocol params", () => {
+  it("reports invalid params and unknown methods", async () => {
+    const controller = createDebugController({ enabled: true });
+    const protocol = new DebugProtocol(controller);
+    await expect(
+      protocol.handle({ jsonrpc: "2.0", id: 1, method: "jsmacro/getSourceMap", params: {} }),
+    ).resolves.toMatchObject({
+      error: { code: -32602 },
+    });
+    await expect(
+      protocol.handle({ jsonrpc: "2.0", id: 2, method: "jsmacro/evaluate", params: {} }),
+    ).resolves.toMatchObject({ error: { code: -32602 } });
+    await expect(
+      protocol.handle({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "jsmacro/setBreakpoint",
+        params: { file: "a.js" },
+      }),
+    ).resolves.toMatchObject({ error: { code: -32602 } });
+    await expect(
+      protocol.handle({ jsonrpc: "2.0", id: 4, method: "jsmacro/clearBreakpoint", params: {} }),
+    ).resolves.toMatchObject({ error: { code: -32602 } });
+    protocol.dispose();
+  });
+});
+
+describe("debug websocket frames", () => {
+  it("responds to ping and close frames", async () => {
+    const controller = createDebugController({ enabled: true, sessionId: "ws-frames" });
+    const protocol = new DebugProtocol(controller);
+    const server = await startDebugServer(protocol, { port: 0 });
+    const socket = new WebSocket(server.wsUrl);
+    await new Promise<void>((resolve, reject) => {
+      socket.on("open", () => resolve());
+      socket.on("error", reject);
+    });
+    let pong = false;
+    socket.on("pong", () => {
+      pong = true;
+    });
+    socket.ping();
+    for (let attempt = 0; attempt < 50 && !pong; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(pong).toBe(true);
+    socket.close();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await server.close();
+    protocol.dispose();
+  });
+});
+
+describe("debug protocol methods", () => {
+  it("handles pause, step and status methods", async () => {
+    const controller = createDebugController({ enabled: true, sessionId: "methods" });
+    const protocol = new DebugProtocol(controller);
+    await protocol.handle({ jsonrpc: "2.0", id: 1, method: "jsmacro/pause", params: {} });
+    await protocol.handle({ jsonrpc: "2.0", id: 2, method: "jsmacro/stepOver", params: {} });
+    await protocol.handle({ jsonrpc: "2.0", id: 3, method: "jsmacro/stepInto", params: {} });
+    await protocol.handle({ jsonrpc: "2.0", id: 4, method: "jsmacro/stepOut", params: {} });
+    await protocol.handle({ jsonrpc: "2.0", id: 5, method: "jsmacro/resume", params: {} });
+    protocol.dispose();
+  });
+});
+
 describe("debug protocol transports", () => {
   it("serves JSON-RPC over HTTP, pushes events over WebSocket and resolves source maps", async () => {
     const controller = createDebugController({ enabled: true, sessionId: "test-session" });
