@@ -340,7 +340,7 @@ interface MacroMetadataAPI {
 }
 ```
 
-- `ctx.meta` 是**全局共享元数据**：`ctx.meta`、`ProgramContext.meta` 与 `CompileEnv.meta` 指向同一份数据，可在 `onProgramStart`、`expand`、`onProgramEnd`、插件钩子间传递信息；
+- `ctx.meta` 是**全局共享元数据**：`ctx.meta`、`ProgramContext.meta` 与 `CompileEnv.meta` 指向同一份数据，可在 `onProgramStart`、`expand`、`onProgramEnd`、插件钩子间传递信息；`collect` 阶段写入始终可见，`transform` 阶段写入按源文件输入顺序确定可见性；
 - 键不自动命名空间化，约定使用 `owner/key` 前缀（如 `my-macro/routes`）标明归属；`ctx.state` 的键则是宏本地名，不带前缀；
 - 任意阶段可读写；但缓存命中会跳过 `expand()`，`expand()` 中的 `set` 只在真正执行时生效。需要在缓存命中后仍可读到的元数据，应在 `collect` 阶段的 `onProgramStart` 写入，或由写入方设置 `cache: false`；
 - 读取方若让元数据影响宏输出，必须将其纳入 `cacheKey` 或设置 `cache: false`；

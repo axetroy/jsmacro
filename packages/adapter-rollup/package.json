@@ -1,0 +1,41 @@
+{
+  "name": "@jsmacro/adapter-rollup",
+  "version": "1.0.0",
+  "description": "Rollup adapter for JSMacro",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@jsmacro/core": "workspace:*",
+    "@jsmacro/parser-estree": "workspace:*"
+  },
+  "peerDependencies": {
+    "rollup": ">=3.0.0"
+  },
+  "peerDependenciesMeta": {
+    "rollup": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "rollup": "^4.28.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2"
+  }
+}

@@ -35,7 +35,7 @@ JSMacro 的编译分为三个阶段（见 [pipeline.md](./pipeline.md)），每�
 
 `SharedStateAPI` 在并发环境下的访问规则：
 
-> `ctx.meta`（`MacroMetadataAPI`）是全局共享元数据表，键约定使用 `owner/key` 前缀；`ctx.state` 则是宏本地状态，键是本地名并由宏 id 自动命名空间化。`ctx.meta` 任意阶段可读写，不在核心层加锁；多文件并发写入同一键时由宏作者自行协调。命中文件编译缓存时该文件的宏不执行，其中的 `ctx.meta.set()` 也不会发生；需要在缓存命中后仍可读到的元数据应在 `collect` 阶段的 `onProgramStart` 写入；若宏输出依赖这些元数据，应设置 `cache: false` 或通过 `cacheKey` 纳入缓存键。
+> `ctx.meta`（`MacroMetadataAPI`）是全局共享元数据表，键约定使用 `owner/key` 前缀；`ctx.state` 则是宏本地状态，键是本地名并由宏 id 自动命名空间化。`ctx.meta` 任意阶段可读写，不在核心层加锁；多文件并发写入同一键时，Core 按源文件输入顺序确定可见性：`collect` 阶段写入始终可见，`transform` 阶段写入只对同文件及后续输入位置的文件可见，不保证执行完成顺序。命中文件编译缓存时该文件的宏不执行，其中的 `ctx.meta.set()` 也不会发生；需要在缓存命中后仍可读到的元数据应在 `collect` 阶段的 `onProgramStart` 写入；若宏输出依赖这些元数据，应设置 `cache: false` 或通过 `cacheKey` 纳入缓存键。`FileCacheKey` 的计算使用当前文件可见的元数据快照，因此 `cacheKey()` 中的 `ctx.meta.set()` / `delete()` 不影响实际编译的共享元数据。
 
 ```ts
 interface SharedStateAPI {

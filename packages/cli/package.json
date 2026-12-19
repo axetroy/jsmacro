@@ -1,0 +1,36 @@
+{
+  "name": "jsmacro",
+  "version": "1.0.0",
+  "description": "Command line interface for JSMacro",
+  "type": "module",
+  "bin": {
+    "jsmacro": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@jsmacro/core": "workspace:*",
+    "@jsmacro/parser-estree": "workspace:*",
+    "cac": "^6.7.14",
+    "fast-glob": "^3.3.2",
+    "picocolors": "^1.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2"
+  }
+}

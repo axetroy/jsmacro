@@ -1,0 +1,82 @@
+{
+  "name": "@jsmacro/macros",
+  "version": "1.0.0",
+  "description": "Official built-in macros for JSMacro",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "jsmacro": {
+    "entry": "./dist/index.js",
+    "exports": {
+      "json": {
+        "kind": "call",
+        "file": "./dist/macros/json.macro.js"
+      },
+      "match": {
+        "kind": "call",
+        "file": "./dist/macros/match.macro.js"
+      },
+      "devOnly": {
+        "kind": "call",
+        "file": "./dist/macros/devOnly.macro.js"
+      },
+      "prodOnly": {
+        "kind": "call",
+        "file": "./dist/macros/prodOnly.macro.js"
+      },
+      "html": {
+        "kind": "tagged",
+        "file": "./dist/macros/html.macro.js"
+      },
+      "css": {
+        "kind": "tagged",
+        "file": "./dist/macros/css.macro.js"
+      },
+      "sql": {
+        "kind": "tagged",
+        "file": "./dist/macros/sql.macro.js"
+      },
+      "routes": {
+        "kind": "call",
+        "file": "./dist/macros/routes.macro.js",
+        "phase": "collect"
+      },
+      "glob": {
+        "kind": "call",
+        "file": "./dist/macros/glob.macro.js",
+        "phase": "collect"
+      },
+      "registry": {
+        "kind": "call",
+        "file": "./dist/macros/registry.macro.js",
+        "phase": "collect"
+      }
+    },
+    "compat": ">=1.0.0 <2.0.0",
+    "diagnosticPrefix": "JSM"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@jsmacro/core": "workspace:*",
+    "jsmacro": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2"
+  }
+}

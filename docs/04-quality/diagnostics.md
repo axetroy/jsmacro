@@ -61,6 +61,7 @@ interface Diagnostic {
 | JS0014 | 未注册的宏 kind | Registry |
 | JS0015 | kind / 插件名 / 节点类型重复注册 | Registry |
 | JS0016 | 宏 options 校验失败 | Config |
+| JS0017 | 源文件解析失败（语法错误或 TypeScript 未先 transpile） | Parser Adapter |
 | JS0100 | 检测到循环宏展开 | Expander |
 | JS0102 | 宏执行异常或 Promise rejection | Runtime |
 | JS0103 | 共享状态访问违规（非 `collect` 阶段写入或删除） | Runtime / Shared State |

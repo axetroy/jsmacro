@@ -1,0 +1,13 @@
+{
+  "name": "example-basic",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "jsmacro build --config jsmacro.config.js --outDir dist"
+  },
+  "dependencies": {
+    "@jsmacro/macros": "workspace:*",
+    "jsmacro": "workspace:*"
+  }
+}

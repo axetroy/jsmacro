@@ -3,7 +3,7 @@
 > 状态：Final · 版本：1.0.0 · 所属基线：[../DESIGN.md](../DESIGN.md)
 >
 > 本文档记录影响架构的关键决策。原 v1.0 草案 §17.2 的 6 项开放问题已全部定稿；后续评审依次移除权限模块（ADR-012）与 TypeScript 作用域（ADR-013），调整为进程内无限制执行与宿主 API（ADR-015/016/017），并增加编译期共享元数据 `ctx.meta`（ADR-018）；一致性与状态/元数据边界评审明确命名约定与缓存语义（ADR-019）；异步性能评审保持异步优先并增加同步快速路径（ADR-020）；缓存评审将 V1 缓存精简为文件编译缓存一层（ADR-021）。
-> 后续变更须新增 ADR 并提升次版本号；破坏性变更提升主版本号。最新 ADR-022 明确文件缓存键只统计静态调用，并禁止非静态缓存敏感调用写入文件缓存。
+> 后续变更须新增 ADR 并提升次版本号；破坏性变更提升主版本号。最新 ADR-022 明确文件缓存键只统计静态调用，并禁止非静态缓存敏感调用写入文件缓存。ADR-023 明确缓存键计算不得产生共享状态副作用，且 `ctx.uniqueIdentifier()` 的计数器按编译单元全局单调。
 
 ## 1. 决策索引
 
@@ -30,6 +30,7 @@
 | [ADR-020](#adr-020异步优先与同步快速路径) | 异步优先与同步快速路径 | Accepted | 异步性能评审 |
 | [ADR-021](#adr-021缓存精简为文件编译缓存) | 缓存精简为文件编译缓存 | Accepted（经 ADR-022 补充） | 缓存评审 |
 | [ADR-022](#adr-022文件缓存键只覆盖静态调用) | 文件缓存键只覆盖静态调用 | Accepted | 缓存键循环评审 |
+| [ADR-023](#adr-023缓存键计算隔离与全局唯一标识符计数器) | 缓存键计算隔离与全局唯一标识符计数器 | Accepted | 并发与缓存一致性评审 |
 
 > 原 ADR-006（TypeProvider 快照协议）随 ADR-013 整体移除，不再适用。
 
@@ -302,6 +303,17 @@
   - `registryHash` 包含宏定义的缓存相关元数据（`cache`、`dependencies`、`stateDependencies`、`cacheKey` 实现）与宏模块内容，相关字段或实现变更使文件缓存失效；
   - 不新增错误码；是否写入缓存可通过 `--trace-macros` 观察。
 - **后果**：消除文件缓存键的循环依赖与缓存陈旧风险。代价是展开中生成或通过 `ctx.invoke()` 调用缓存敏感宏的文件不参与文件缓存；需要缓存时应避免这种组合，或改为静态调用。详见 [../03-tooling/caching.md](../03-tooling/caching.md) §2.1。
+
+## ADR-023：缓存键计算隔离与全局唯一标识符计数器
+
+- **状态**：Accepted（补充 ADR-020、ADR-022）
+- **背景**：`Expander` 在文件编译缓存未命中前需要先计算 `FileCacheKey`。`MacroDefinition.cacheKey()` 可以读取 `ctx.meta` 并调用 `ctx.uniqueIdentifier()`。此前 `cacheKey()` 使用与实际展开相同的全局 `MetadataStore` 与 `UniqueIdGenerator`，因此缓存键计算可能写入共享元数据，也可能消耗唯一标识符计数器；在多文件并发时，这些副作用的顺序与是否命中缓存有关，导致缓存键与最终输出不稳定。同时，`UniqueIdGenerator` 原先按文件创建，计数器未按编译单元全局单调，不符合 Hygiene 文档的“编译单元内单调”描述。
+- **决策**：
+  - `ctx.meta` 的全局语义保持不变，但 `cacheKey()` 计算使用当前元数据表的快照；缓存键计算期间的 `ctx.meta.set()` / `delete()` 不影响实际编译共享元数据；
+  - `ctx.uniqueIdentifier()` 的计数器按编译单元全局单调：Core 为每次 `compile()` 创建一个 `UniqueIdGenerator`，所有文件与所有宏调用共享该计数器；
+  - 缓存键计算使用独立的计数器副本，避免消耗或改变实际展开的计数器状态；
+  - `ctx.meta` 在 `transform` 阶段的并发写入仍由宏作者按 `owner/key` 约定自行协调；Core 不在核心层加锁。
+- **后果**：缓存键计算成为无共享副作用的只读过程，多文件并发与缓存命中/未命中下的输出更稳定；唯一标识符生成符合 Hygiene 文档。详见 [../02-compiler/concurrency.md](../02-compiler/concurrency.md)、[../02-compiler/hygiene-semantics.md](../02-compiler/hygiene-semantics.md) §3。
 
 ## 3. 评审修正记录
 

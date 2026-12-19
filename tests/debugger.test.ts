@@ -1,0 +1,497 @@
+import { PassThrough } from "node:stream";
+import { describe, expect, it } from "vitest";
+import {
+  attachStdioProtocol,
+  compile,
+  createDebugClient,
+  createDebugController,
+  defineMacro,
+  DebugProtocol,
+  startDebugServer,
+} from "@jsmacro/core";
+import type {
+  DebugNotification,
+  DebugStackFrame,
+  DebugVariable,
+  JSMacroConfig,
+} from "@jsmacro/core";
+import { createParserAdapter } from "@jsmacro/parser-estree";
+
+const parser = createParserAdapter();
+
+function build(
+  text: string,
+  config: JSMacroConfig = { cache: { enabled: false }, sourcemap: false },
+  debug?: ReturnType<typeof createDebugController>,
+  path = "src/app.js",
+) {
+  return compile({
+    projectRoot: process.cwd(),
+    config: { cache: { enabled: false }, sourcemap: false, ...config },
+    parser,
+    inputs: [{ path, sourceId: path, text }],
+    ...(debug ? { debug } : {}),
+  });
+}
+
+const innerMacro = defineMacro({
+  id: "test/inner",
+  kind: "call" as const,
+  expand: (ctx) => ctx.ast.literal(41),
+});
+
+const outerMacro = defineMacro({
+  id: "test/outer",
+  kind: "call" as const,
+  expand: (ctx) => ctx.ast.literal(99),
+});
+
+const simpleMacro = defineMacro({
+  id: "test/simple",
+  kind: "call" as const,
+  expand: (ctx) => ctx.ast.literal(7),
+});
+
+const countMacro = defineMacro({
+  id: "test/count",
+  kind: "call" as const,
+  expand: (ctx) => ctx.ast.literal(0),
+});
+
+function waitForNotification(
+  controller: ReturnType<typeof createDebugController>,
+  method: string,
+  timeoutMs = 5000,
+): Promise<DebugNotification> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      unsubscribe();
+      reject(new Error(`等待事件 ${method} 超时`));
+    }, timeoutMs);
+    const unsubscribe = controller.subscribe((notification) => {
+      if (notification.method === method) {
+        clearTimeout(timer);
+        unsubscribe();
+        resolve(notification);
+      }
+    });
+  });
+}
+
+describe("debug controller", () => {
+  it("pauses at a macro call breakpoint, exposes stack/variables/evaluate and resumes", async () => {
+    const controller = createDebugController({ enabled: true });
+    let hit: DebugNotification | undefined;
+    let stackAtHit: DebugStackFrame[] = [];
+    let variablesAtHit: DebugVariable[] = [];
+    let scopeAtHit = "";
+    let evaluateMacroId: unknown;
+    let evaluateArgs: unknown;
+
+    controller.subscribe((notification) => {
+      if (notification.method === "jsmacro/breakpointHit") {
+        hit = notification;
+        stackAtHit = controller.getStack();
+        scopeAtHit = stackAtHit[0]?.scopeId ?? "";
+        variablesAtHit = controller.getVariables(scopeAtHit).variables;
+        evaluateMacroId = controller.evaluate("macroId").value;
+        evaluateArgs = controller.evaluate("input.arguments.length").value;
+        controller.resume();
+      }
+    });
+
+    controller.setBreakpoint({
+      file: "src/app.js",
+      line: 2,
+      column: 16,
+      macroId: "inner",
+    });
+
+    const result = await build(
+      `import { outer, inner } from "jsmacro";\nconst x = outer(inner(1));`,
+      {
+        macros: { outer: outerMacro, inner: innerMacro },
+        cache: { enabled: false },
+        sourcemap: false,
+      },
+      controller,
+      "src/app.js",
+    );
+
+    expect(result.diagnostics.filter((d) => d.level === "error")).toEqual([]);
+    expect(result.files[0]!.code).toContain("99");
+    expect(hit).toBeDefined();
+    const params = hit!.params as Record<string, unknown>;
+    expect(params.macroId).toBe("test/inner");
+    expect(params.chain).toEqual(["test/outer", "test/inner"]);
+    expect(stackAtHit.map((frame) => frame.macroId)).toEqual(["test/inner", "test/outer"]);
+    expect(stackAtHit[0]!.scopeId).toBe(scopeAtHit);
+    expect(variablesAtHit.map((variable) => variable.name)).toEqual(
+      expect.arrayContaining(["macroId", "callCount", "callee", "arguments"]),
+    );
+    expect(variablesAtHit.find((variable) => variable.name === "callee")?.type).toBe("Identifier");
+    expect(evaluateMacroId).toBe("test/inner");
+    expect(evaluateArgs).toBe(1);
+  });
+
+  it("supports conditional breakpoints, macroId filters, inputPattern and callCount", async () => {
+    const controller = createDebugController({ enabled: true });
+    const hits: Record<string, unknown>[] = [];
+    controller.subscribe((notification) => {
+      if (notification.method === "jsmacro/breakpointHit") {
+        hits.push(notification.params as Record<string, unknown>);
+        controller.resume();
+      }
+    });
+    controller.setBreakpoint({
+      file: "src/app.js",
+      line: 2,
+      column: 10,
+      macroId: "count",
+      condition: "input.arguments[0].value === 2",
+    });
+    controller.setBreakpoint({
+      file: "src/app.js",
+      line: 3,
+      column: 10,
+      macroId: "count",
+      condition: "input.arguments[0].value === 2",
+      inputPattern: { type: "CallExpression" },
+      callCount: 2,
+    });
+
+    const result = await build(
+      `import { count } from "jsmacro";\nconst a = count(1);\nconst b = count(2);`,
+      { macros: { count: countMacro }, cache: { enabled: false }, sourcemap: false },
+      controller,
+      "src/app.js",
+    );
+    expect(result.diagnostics.filter((d) => d.level === "error")).toEqual([]);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.line).toBe(3);
+    expect(hits[0]!.breakpointId).toBe("bp-2");
+  });
+
+  it("supports macroExpanded breakpoints with output AST", async () => {
+    const controller = createDebugController({ enabled: true });
+    let outputAST: unknown;
+    controller.subscribe((notification) => {
+      if (notification.method === "jsmacro/breakpointHit") {
+        outputAST = (notification.params as Record<string, unknown>).outputAST;
+        controller.resume();
+      }
+    });
+    controller.setBreakpoint({
+      type: "macroExpanded",
+      file: "src/app.js",
+      line: 2,
+      column: 10,
+      macroId: "simple",
+    });
+    const result = await build(
+      `import { simple } from "jsmacro";\nconst x = simple();`,
+      { macros: { simple: simpleMacro }, cache: { enabled: false }, sourcemap: false },
+      controller,
+    );
+    expect(result.diagnostics.filter((d) => d.level === "error")).toEqual([]);
+    expect(outputAST).toBeDefined();
+    expect(JSON.stringify(outputAST)).toContain("Literal");
+  });
+
+  it("steps over macro calls starting from pause-on-start", async () => {
+    const controller = createDebugController({ enabled: true, pauseOnStart: true });
+    const reasons: string[] = [];
+    const pausedMacros: string[] = [];
+    controller.subscribe((notification) => {
+      if (notification.method === "jsmacro/breakpointHit") {
+        const params = notification.params as Record<string, unknown>;
+        reasons.push(String(params.reason));
+        if (params.macroId) pausedMacros.push(String(params.macroId));
+        if (params.reason === "start" || params.reason === "over") {
+          controller.stepOver();
+        }
+      }
+    });
+    const result = await build(
+      `import { one, two } from "jsmacro";\nconst a = one();\nconst b = two();`,
+      {
+        macros: {
+          one: defineMacro({ id: "test/one", kind: "call", expand: (ctx) => ctx.ast.literal(1) }),
+          two: defineMacro({ id: "test/two", kind: "call", expand: (ctx) => ctx.ast.literal(2) }),
+        },
+        cache: { enabled: false },
+        sourcemap: false,
+      },
+      controller,
+    );
+    expect(result.diagnostics.filter((d) => d.level === "error")).toEqual([]);
+    expect(reasons).toEqual(["start", "over", "over"]);
+    expect(pausedMacros).toEqual(["test/one", "test/two"]);
+  });
+
+  it("steps into nested macros and steps out to the caller depth", async () => {
+    const controller = createDebugController({ enabled: true });
+    const events: Array<{ reason: string; macroId: string; depth: number }> = [];
+    let first = true;
+    controller.subscribe((notification) => {
+      if (notification.method !== "jsmacro/breakpointHit") return;
+      const params = notification.params as Record<string, unknown>;
+      events.push({
+        reason: String(params.reason),
+        macroId: String(params.macroId),
+        depth: Number(params.depth),
+      });
+      if (first) {
+        first = false;
+        controller.stepInto();
+      } else if (params.reason === "into") {
+        controller.stepOut();
+      } else {
+        controller.resume();
+      }
+    });
+    controller.setBreakpoint({ file: "src/app.js", line: 2, column: 10, macroId: "outer" });
+    const result = await build(
+      `import { outer, inner } from "jsmacro";\nconst x = outer(inner(1));\nconst y = outer(inner(3));`,
+      {
+        macros: { outer: outerMacro, inner: innerMacro },
+        cache: { enabled: false },
+        sourcemap: false,
+      },
+      controller,
+    );
+    expect(result.diagnostics.filter((d) => d.level === "error")).toEqual([]);
+    expect(events.map((event) => `${event.reason}:${event.macroId}:${event.depth}`)).toEqual([
+      "breakpoint:test/outer:1",
+      "into:test/inner:2",
+      "out:test/outer:1",
+    ]);
+  });
+
+  it("emits compile and macro lifecycle events with detailed trace data", async () => {
+    const controller = createDebugController({
+      enabled: true,
+      level: "detailed",
+      recordExpansionChain: true,
+      retainIntermediateAST: true,
+    });
+    const notifications: DebugNotification[] = [];
+    controller.subscribe((notification) => notifications.push(notification));
+    const result = await build(
+      `import { simple } from "jsmacro";\nconst x = simple();`,
+      { macros: { simple: simpleMacro }, cache: { enabled: false }, sourcemap: false },
+      controller,
+    );
+    const methods = notifications.map((notification) => notification.method);
+    expect(methods[0]).toBe("jsmacro/compileStart");
+    expect(methods).toContain("jsmacro/macroStart");
+    expect(methods).toContain("jsmacro/macroEnd");
+    expect(methods).toContain("jsmacro/expansionComplete");
+    expect(methods[methods.length - 1]).toBe("jsmacro/compileEnd");
+
+    const macroStart = notifications.find((n) => n.method === "jsmacro/macroStart")!;
+    expect(macroStart.params).toHaveProperty("inputAST");
+    const macroEnd = notifications.find((n) => n.method === "jsmacro/macroEnd")!;
+    const endParams = macroEnd.params as Record<string, unknown>;
+    expect(endParams).toHaveProperty("outputAST");
+    expect(typeof endParams.duration).toBe("number");
+    expect(typeof endParams.memory).toBe("number");
+    expect(result.debug?.events).toBeGreaterThan(0);
+    expect(result.debug?.trace.length).toBeGreaterThan(0);
+  });
+
+  it("returns null scope variables and evaluate errors when not paused", () => {
+    const controller = createDebugController({ enabled: true });
+    expect(controller.getStack()).toEqual([]);
+    expect(controller.getVariables().variables).toEqual([]);
+    const evaluated = controller.evaluate("1 + 1");
+    expect(evaluated.error).toBeTruthy();
+  });
+});
+
+describe("debug protocol transports", () => {
+  it("serves JSON-RPC over HTTP, pushes events over WebSocket and resolves source maps", async () => {
+    const controller = createDebugController({ enabled: true, sessionId: "test-session" });
+    const protocol = new DebugProtocol(controller);
+    const server = await startDebugServer(protocol, { port: 0 });
+    const client = createDebugClient({ port: server.port, timeoutMs: 5000 });
+
+    const socket = new (globalThis as unknown as { WebSocket: new (url: string) => any }).WebSocket(
+      server.wsUrl,
+    );
+    const wsMessages: Array<Record<string, unknown>> = [];
+    socket.addEventListener("message", (event: { data: string }) => {
+      wsMessages.push(JSON.parse(event.data) as Record<string, unknown>);
+    });
+    await new Promise<void>((resolve, reject) => {
+      socket.addEventListener("open", () => resolve());
+      socket.addEventListener("error", () => reject(new Error("WebSocket 连接失败")));
+    });
+
+    try {
+      const breakpoint = (await client.request("jsmacro/setBreakpoint", {
+        file: "src/app.js",
+        line: 2,
+        column: 10,
+        macroId: "simple",
+      })) as { id: string; hitCount: number };
+      expect(breakpoint.id).toBe("bp-1");
+      expect(breakpoint.hitCount).toBe(0);
+
+      const breakpoints = (await client.request("jsmacro/getBreakpoints")) as {
+        breakpoints: unknown[];
+      };
+      expect(breakpoints.breakpoints).toHaveLength(1);
+
+      const hitPromise = waitForNotification(controller, "jsmacro/breakpointHit");
+      const compilePromise = build(
+        `import { simple } from "jsmacro";\nconst x = simple();`,
+        { macros: { simple: simpleMacro }, cache: { enabled: false }, sourcemap: true },
+        controller,
+      );
+      await hitPromise;
+
+      const stack = (await client.request("jsmacro/getStack")) as {
+        stack: DebugStackFrame[];
+        paused: boolean;
+      };
+      expect(stack.paused).toBe(true);
+      expect(stack.stack[0]!.macroId).toBe("test/simple");
+
+      const variables = (await client.request("jsmacro/getVariables", {
+        scopeId: stack.stack[0]!.scopeId,
+      })) as { scopeId: string; variables: DebugVariable[] };
+      expect(variables.scopeId).toBe(stack.stack[0]!.scopeId);
+      expect(variables.variables.length).toBeGreaterThan(0);
+
+      const evaluated = (await client.request("jsmacro/evaluate", {
+        expression: "macroId",
+      })) as { value: unknown };
+      expect(evaluated.value).toBe("test/simple");
+
+      const status = (await client.request("jsmacro/getStatus")) as {
+        sessionId: string;
+        paused: boolean;
+      };
+      expect(status.sessionId).toBe("test-session");
+      expect(status.paused).toBe(true);
+
+      // Wait until the WebSocket received the breakpointHit broadcast.
+      for (
+        let attempt = 0;
+        attempt < 50 && !wsMessages.some((m) => m.method === "jsmacro/breakpointHit");
+        attempt += 1
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(wsMessages.some((m) => m.method === "jsmacro/breakpointHit")).toBe(true);
+
+      // Send resume over WebSocket as well.
+      socket.send(JSON.stringify({ jsonrpc: "2.0", id: 7, method: "jsmacro/resume" }));
+      for (let attempt = 0; attempt < 50 && !wsMessages.some((m) => m.id === 7); attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      const resumeResponse = wsMessages.find((message) => message.id === 7);
+      expect(resumeResponse?.result).toEqual({ resumed: true });
+
+      const result = await compilePromise;
+      expect(result.diagnostics.filter((d) => d.level === "error")).toEqual([]);
+      expect(result.files[0]!.code).toContain("7");
+
+      for (
+        let attempt = 0;
+        attempt < 50 && !wsMessages.some((m) => m.method === "jsmacro/compileEnd");
+        attempt += 1
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(wsMessages.some((m) => m.method === "jsmacro/compileStart")).toBe(true);
+      expect(wsMessages.some((m) => m.method === "jsmacro/compileEnd")).toBe(true);
+
+      const allMappings = (await client.request("jsmacro/getSourceMap", {
+        file: "src/app.js",
+      })) as { mappings: Array<Record<string, number | string>> };
+      expect(allMappings.mappings.length).toBeGreaterThan(0);
+      const first = allMappings.mappings[0]!;
+      const located = (await client.request("jsmacro/getSourceMap", {
+        file: "src/app.js",
+        line: Number(first.generatedLine),
+        column: Number(first.generatedColumn),
+      })) as { mappings: Array<Record<string, number | string>> };
+      expect(located.mappings.length).toBeGreaterThan(0);
+      expect(located.mappings[0]!.originalLine).toBeGreaterThanOrEqual(1);
+
+      const cleared = (await client.request("jsmacro/clearBreakpoint", {
+        breakpointId: breakpoint.id,
+      })) as { cleared: boolean };
+      expect(cleared.cleared).toBe(true);
+
+      await expect(client.request("jsmacro/unknownMethod")).rejects.toThrow(/未知的调试方法/);
+    } finally {
+      socket.close();
+      await server.close();
+      protocol.dispose();
+    }
+  });
+
+  it("handles batch requests, parse errors and stdio transport", async () => {
+    const controller = createDebugController({ enabled: true, sessionId: "stdio-session" });
+    const protocol = new DebugProtocol(controller);
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const lines: string[] = [];
+    let buffer = "";
+    output.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      const parts = buffer.split("\n");
+      buffer = parts.pop() ?? "";
+      for (const part of parts) if (part.trim()) lines.push(part);
+    });
+    const stdio = attachStdioProtocol(protocol, { input, output });
+    const waitForLine = async (count: number): Promise<Record<string, unknown>> => {
+      for (let attempt = 0; attempt < 100 && lines.length < count; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      return JSON.parse(lines[count - 1]!) as Record<string, unknown>;
+    };
+
+    input.write(
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "jsmacro/setBreakpoint",
+        params: { file: "src/app.js", line: 1 },
+      })}\n`,
+    );
+    const first = await waitForLine(1);
+    expect((first.result as { id: string }).id).toBe("bp-1");
+
+    input.write("{broken json\n");
+    const second = await waitForLine(2);
+    expect((second.error as { code: number }).code).toBe(-32700);
+
+    input.write(
+      `${JSON.stringify([
+        { jsonrpc: "2.0", id: 2, method: "jsmacro/getBreakpoints" },
+        { jsonrpc: "2.0", id: 3, method: "jsmacro/getStack" },
+      ])}\n`,
+    );
+    const third = await waitForLine(3);
+    const batch = third as unknown as Array<{ id: number; result: unknown }>;
+    expect(Array.isArray(batch)).toBe(true);
+    expect(batch.map((item) => item.id)).toEqual([2, 3]);
+
+    input.write(
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        id: 4,
+        method: "jsmacro/getStatus",
+      })}\n`,
+    );
+    const fourth = await waitForLine(4);
+    expect((fourth.result as { sessionId: string }).sessionId).toBe("stdio-session");
+
+    stdio.close();
+    protocol.dispose();
+  });
+});

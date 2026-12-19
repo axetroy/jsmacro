@@ -1,0 +1,7 @@
+docs/
+node_modules/
+dist/
+coverage/
+.freebuff/
+pnpm-lock.yaml
+*.map

@@ -1,0 +1,33 @@
+{
+  "name": "@jsmacro/parser-estree",
+  "version": "1.0.0",
+  "description": "Default ESTree-based JavaScript/JSX parser adapter for JSMacro",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@jsmacro/core": "workspace:*",
+    "espree": "^10.3.0"
+  },
+  "devDependencies": {
+    "@types/espree": "^10.1.0",
+    "@types/node": "^22.10.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2"
+  }
+}

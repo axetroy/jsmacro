@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+.cache/
+.jsmacro/
+*.tsbuildinfo
+.DS_Store
+npm-debug.log*
+pnpm-debug.log*
+.workbuddy
