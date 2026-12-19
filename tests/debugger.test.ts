@@ -1,4 +1,5 @@
 import { PassThrough } from "node:stream";
+import { createServer } from "node:http";
 import WebSocket from "ws";
 import { describe, expect, it } from "vitest";
 import {
@@ -373,6 +374,215 @@ describe("debug protocol methods", () => {
     await protocol.handle({ jsonrpc: "2.0", id: 4, method: "jsmacro/stepOut", params: {} });
     await protocol.handle({ jsonrpc: "2.0", id: 5, method: "jsmacro/resume", params: {} });
     protocol.dispose();
+  });
+});
+
+describe("debug protocol extras", () => {
+  it("handles source map, variables, stack and evaluate methods", async () => {
+    const controller = createDebugController({ enabled: true, sessionId: "protocol-extras" });
+    const protocol = new DebugProtocol(controller);
+    await protocol.handle({ jsonrpc: "2.0", id: 1, method: "jsmacro/getStack", params: {} });
+    await protocol.handle({ jsonrpc: "2.0", id: 2, method: "jsmacro/getVariables", params: {} });
+    await protocol.handle({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "jsmacro/evaluate",
+      params: { expression: "1 + 2" },
+    });
+    await protocol.handle({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "jsmacro/getSourceMap",
+      params: { file: "missing.js" },
+    });
+    await protocol.handle({ jsonrpc: "2.0", id: 5, method: "jsmacro/getStatus", params: {} });
+    protocol.dispose();
+  });
+});
+
+describe("debug http transport", () => {
+  it("serves status, options, parse errors and requests", async () => {
+    const controller = createDebugController({ enabled: true, sessionId: "http" });
+    const protocol = new DebugProtocol(controller);
+    const server = await startDebugServer(protocol, { port: 0 });
+    const base = `http://127.0.0.1:${server.port}`;
+
+    const status = await fetch(base);
+    expect(status.status).toBe(200);
+    const statusBody = await status.json();
+    expect(statusBody.name).toBe("jsmacro-debug");
+
+    const options = await fetch(base, { method: "OPTIONS" });
+    expect(options.status).toBe(204);
+
+    const parseError = await fetch(base, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{bad json",
+    });
+    expect(parseError.status).toBe(200);
+    const parseBody = await parseError.json();
+    expect(parseBody.error.code).toBe(-32700);
+
+    const ok = await fetch(base, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "jsmacro/getStatus", params: {} }),
+    });
+    expect(ok.status).toBe(200);
+    const okBody = await ok.json();
+    expect(okBody.result).toBeDefined();
+
+    const methodNotAllowed = await fetch(base, { method: "PUT" });
+    expect(methodNotAllowed.status).toBe(405);
+
+    await server.close();
+    protocol.dispose();
+  });
+
+  it("handles websocket text, close and ping frames", async () => {
+    const controller = createDebugController({ enabled: true, sessionId: "ws-text" });
+    const protocol = new DebugProtocol(controller);
+    const server = await startDebugServer(protocol, { port: 0 });
+    const socket = new WebSocket(server.wsUrl);
+    await new Promise<void>((resolve, reject) => {
+      socket.on("open", () => resolve());
+      socket.on("error", reject);
+    });
+    const messages: any[] = [];
+    socket.on("message", (data) => messages.push(JSON.parse(String(data))));
+    socket.send("{bad json");
+    for (let attempt = 0; attempt < 50 && messages.length === 0; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(messages[0].error.code).toBe(-32700);
+
+    socket.send(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "jsmacro/getStatus", params: {} }));
+    for (let attempt = 0; attempt < 50 && messages.length < 2; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(messages[1].result).toBeDefined();
+
+    socket.close();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await server.close();
+    protocol.dispose();
+  });
+});
+
+describe("debug controller branches", () => {
+  it("manages breakpoints and status transitions", () => {
+    const controller = createDebugController({ enabled: true, sessionId: "branches" });
+    const breakpoint = controller.setBreakpoint({
+      file: "src/app.js",
+      line: 2,
+      column: 0,
+      condition: "true",
+    });
+    expect(controller.getBreakpoints()).toHaveLength(1);
+    expect(controller.clearBreakpoint(breakpoint.id)).toBe(true);
+    expect(controller.clearBreakpoint("missing")).toBe(false);
+    controller.clearAllBreakpoints();
+    expect(controller.getBreakpoints()).toHaveLength(0);
+
+    controller.emitCompileStart({ configFile: "jsmacro.config.js", entryFiles: ["src/app.js"] });
+    controller.emitExpansionComplete({ file: "src/app.js", totalMacros: 1, duration: 1 });
+    const pauseResult = controller.pause();
+    expect(typeof pauseResult.paused).toBe("boolean");
+    const resumeResult = controller.resume();
+    expect(typeof resumeResult.resumed).toBe("boolean");
+    expect(controller.stepOver().stepping).toBeDefined();
+    expect(controller.stepInto().stepping).toBeDefined();
+    expect(controller.stepOut().stepping).toBeDefined();
+    controller.emitCompileEnd({ success: true, errorCount: 0, warningCount: 0, duration: 1 });
+    const snapshot = controller.snapshot();
+    expect(snapshot.enabled).toBe(true);
+  });
+
+  it("resolves source maps and missing keys", async () => {
+    const controller = createDebugController({ enabled: true, sessionId: "sourcemaps" });
+    expect((await controller.getSourceMap({ file: "missing.js" })).mappings).toEqual([]);
+
+    controller.attachSourceMap("src/app.js", "{}");
+    expect((await controller.getSourceMap({ file: "src/app.js", line: 1 })).mappings).toEqual([]);
+
+    const validMap = JSON.stringify({
+      version: 3,
+      sources: ["src/app.js"],
+      names: [],
+      mappings: "AAAA",
+    });
+    controller.attachSourceMap("src/app.js", validMap);
+    const withLine = await controller.getSourceMap({ file: "src/app.js", line: 1, column: 0 });
+    expect(withLine.mappings.length).toBeGreaterThan(0);
+    const all = await controller.getSourceMap({ file: "src/app.js" });
+    expect(all.mappings.length).toBeGreaterThan(0);
+  });
+
+  it("returns variables and evaluates expressions", () => {
+    const controller = createDebugController({ enabled: true, sessionId: "vars" });
+    const scope = controller.getVariables();
+    expect(scope).toBeDefined();
+    const missing = controller.getVariables("missing");
+    expect(missing).toBeDefined();
+    expect(controller.evaluate({ expression: "1 + 2" })).toBeDefined();
+  });
+});
+
+describe("debug client branches", () => {
+  it("rejects when the server is unavailable", async () => {
+    const client = createDebugClient({ host: "127.0.0.1", port: 1, timeoutMs: 50 });
+    await expect(client.request("jsmacro/getStatus")).rejects.toThrow();
+  });
+
+  it("handles empty, invalid and error responses", async () => {
+    const emptyServer = createServer((_req, res) => res.end());
+    await new Promise<void>((resolve) => emptyServer.listen(0, "127.0.0.1", () => resolve()));
+    const emptyPort = (emptyServer.address() as any).port;
+    const emptyClient = createDebugClient({ host: "127.0.0.1", port: emptyPort, timeoutMs: 1000 });
+    await expect(emptyClient.request("jsmacro/getStatus")).rejects.toThrow(/空响应/);
+    emptyServer.close();
+
+    const invalidServer = createServer((_req, res) => res.end("not json"));
+    await new Promise<void>((resolve) => invalidServer.listen(0, "127.0.0.1", () => resolve()));
+    const invalidPort = (invalidServer.address() as any).port;
+    const invalidClient = createDebugClient({
+      host: "127.0.0.1",
+      port: invalidPort,
+      timeoutMs: 1000,
+    });
+    await expect(invalidClient.request("jsmacro/getStatus")).rejects.toThrow(/非法 JSON/);
+    invalidServer.close();
+
+    const errorServer = createServer((_req, res) => {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "boom" } }));
+    });
+    await new Promise<void>((resolve) => errorServer.listen(0, "127.0.0.1", () => resolve()));
+    const errorPort = (errorServer.address() as any).port;
+    const errorClient = createDebugClient({ host: "127.0.0.1", port: errorPort, timeoutMs: 1000 });
+    await expect(errorClient.request("jsmacro/getStatus")).rejects.toThrow("boom");
+    errorServer.close();
+
+    const missingServer = createServer((_req, res) => {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify([]));
+    });
+    await new Promise<void>((resolve) => missingServer.listen(0, "127.0.0.1", () => resolve()));
+    const missingPort = (missingServer.address() as any).port;
+    const missingClient = createDebugClient({
+      host: "127.0.0.1",
+      port: missingPort,
+      timeoutMs: 1000,
+    });
+    await expect(missingClient.request("jsmacro/getStatus")).rejects.toThrow(/没有返回响应/);
+    missingServer.close();
+  });
+
+  it("uses default client options", () => {
+    const client = createDebugClient();
+    expect(client.host).toBe("127.0.0.1");
+    expect(client.port).toBe(9229);
   });
 });
 

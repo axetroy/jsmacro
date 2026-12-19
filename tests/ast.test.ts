@@ -126,6 +126,49 @@ describe("AST tree helpers", () => {
 });
 
 describe("AST factory extras", () => {
+  it("covers factory clone and helper branches", () => {
+    const factory = createASTFactory({ macroId, span });
+    // UniqueIdGenerator clone with used names
+    const gen = new UniqueIdGenerator();
+    gen.next("x");
+    const clonedGen = gen.clone();
+    expect(clonedGen.next("x")).not.toBe("x");
+
+    // cloneNode array branch
+    const clonedArray = factory.clone([factory.literal(1)] as any);
+    expect(Array.isArray(clonedArray)).toBe(true);
+    // cloneNode null and primitive branches
+    expect(factory.clone(null as any)).toBeNull();
+    const clonedLiteral = factory.clone(factory.literal(1));
+    expect((clonedLiteral as any).value).toBe(1);
+    // clone node with null property to cover structuredCloneSafe null branch
+    const clonedReturn = factory.clone(factory.return());
+    expect(clonedReturn.type).toBe("ReturnStatement");
+    // clone array property containing nodes and primitives
+    const nodeWithArray = {
+      type: "Foo",
+      items: [factory.literal(2), 3],
+      span,
+      context: "expression",
+      origin: { kind: "synthetic", macroId },
+    } as any;
+    const clonedNodeWithArray = factory.clone(nodeWithArray);
+    expect((clonedNodeWithArray as any).items[0].value).toBe(2);
+    expect((clonedNodeWithArray as any).items[1]).toBe(3);
+
+    // member with node property
+    const nodeProp = factory.member(factory.identifier("o"), factory.identifier("p"));
+    expect(nodeProp.type).toBe("MemberExpression");
+
+    // bigint literal
+    expect(factory.literal(1n).raw).toBe("1n");
+
+    // return/throw/variable without values
+    expect(factory.return().type).toBe("ReturnStatement");
+    expect(factory.throw().type).toBe("ThrowStatement");
+    expect(factory.variable("const", factory.identifier("x")).type).toBe("VariableDeclaration");
+  });
+
   it("creates new and update expressions", () => {
     const factory = createASTFactory({ macroId, span });
     expect(factory.new(factory.identifier("Foo"), []).type).toBe("NewExpression");
@@ -350,6 +393,143 @@ describe("evaluation branches extra", () => {
     ]);
     expect(evaluateExpression(factory.member(obj, "a")).kind).toBe("failed");
     expect(evaluateExpression(factory.array([null as any])).kind).toBe("unsupported");
+  });
+
+  it("covers remaining evaluation branches", () => {
+    const factory = createASTFactory({ macroId, span });
+    const regexNode = {
+      type: "Literal",
+      value: null,
+      regex: { pattern: "a", flags: "" },
+      span,
+      context: "expression",
+      origin: { kind: "synthetic", macroId },
+    } as any;
+    expect(evaluateExpression(regexNode).kind).toBe("unsupported");
+
+    const spreadArray = factory.array([]);
+    (spreadArray as any).elements = [
+      {
+        type: "SpreadElement",
+        argument: factory.literal(1),
+        span,
+        context: "expression",
+        origin: { kind: "synthetic", macroId },
+      },
+    ];
+    expect(evaluateExpression(spreadArray).kind).toBe("unsupported");
+
+    const methodObj = factory.object([]);
+    (methodObj as any).properties = [
+      {
+        type: "Property",
+        key: factory.identifier("a"),
+        value: factory.literal(1),
+        computed: false,
+        kind: "init",
+        method: true,
+        shorthand: false,
+        span,
+        context: "expression",
+        origin: { kind: "synthetic", macroId },
+      },
+    ];
+    expect(evaluateExpression(methodObj).kind).toBe("unsupported");
+
+    const computedObj = factory.object([]);
+    (computedObj as any).properties = [
+      {
+        type: "Property",
+        key: factory.identifier("a"),
+        value: factory.literal(1),
+        computed: true,
+        kind: "init",
+        method: false,
+        shorthand: false,
+        span,
+        context: "expression",
+        origin: { kind: "synthetic", macroId },
+      },
+    ];
+    expect(evaluateExpression(computedObj).kind).toBe("unsupported");
+
+    const nonInitObj = factory.object([]);
+    (nonInitObj as any).properties = [
+      {
+        type: "Property",
+        key: factory.identifier("a"),
+        value: factory.literal(1),
+        computed: false,
+        kind: "set",
+        method: false,
+        shorthand: false,
+        span,
+        context: "expression",
+        origin: { kind: "synthetic", macroId },
+      },
+    ];
+    expect(evaluateExpression(nonInitObj).kind).toBe("unsupported");
+
+    const badKeyObj = factory.object([]);
+    (badKeyObj as any).properties = [
+      {
+        type: "Property",
+        key: {
+          type: "ArrayExpression",
+          elements: [],
+          span,
+          context: "expression",
+          origin: { kind: "synthetic", macroId },
+        },
+        value: factory.literal(1),
+        computed: false,
+        kind: "init",
+        method: false,
+        shorthand: false,
+        span,
+        context: "expression",
+        origin: { kind: "synthetic", macroId },
+      },
+    ];
+    expect(evaluateExpression(badKeyObj).kind).toBe("unsupported");
+
+    const failedObj = factory.object([]);
+    (failedObj as any).properties = [
+      {
+        type: "Property",
+        key: factory.identifier("a"),
+        value: factory.identifier("undefined"),
+        computed: false,
+        kind: "init",
+        method: false,
+        shorthand: false,
+        span,
+        context: "expression",
+        origin: { kind: "synthetic", macroId },
+      },
+    ];
+    expect(evaluateExpression(failedObj).kind).toBe("failed");
+
+    const failedArray = factory.array([factory.identifier("undefined")]);
+    expect(evaluateExpression(failedArray).kind).toBe("failed");
+
+    expect(evaluateExpression(factory.unary("void" as any, factory.literal(1))).kind).toBe(
+      "unsupported",
+    );
+    expect(
+      evaluateExpression(factory.binary("=", factory.literal(1), factory.literal(2))).kind,
+    ).toBe("unsupported");
+    expect(
+      evaluateExpression(factory.logical("foo" as any, factory.literal(1), factory.literal(2)))
+        .value,
+    ).toBe(2);
+
+    const computedMember = factory.member(factory.object([]), "a");
+    (computedMember as any).computed = true;
+    expect(evaluateExpression(computedMember).kind).toBe("unsupported");
+
+    const nullMember = evaluateExpression(factory.member(factory.literal(null) as any, "a"));
+    expect(nullMember.kind).toBe("unsupported");
   });
 
   it("covers template literals and nested arrays", () => {

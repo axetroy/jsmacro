@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compile } from "@jsmacro/core";
+import { compile, defineMacro } from "@jsmacro/core";
 import { css, html, sql, routes, registry, match } from "@jsmacro/macros";
 import { createParserAdapter } from "@jsmacro/parser-estree";
 
@@ -20,6 +20,13 @@ describe("macro boundary branches", () => {
       css,
     });
     expect(result.diagnostics.some((d: any) => d.code === "JSM/002")).toBe(true);
+  });
+
+  it("accepts balanced css without braces", async () => {
+    const result = await run('import { css } from "jsmacro";\nconst x = css`color: red;`;', {
+      css,
+    });
+    expect(result.diagnostics.filter((d: any) => d.level === "error")).toEqual([]);
   });
 
   it("reports unbalanced html brackets", async () => {
@@ -176,6 +183,22 @@ describe("macro boundary branches", () => {
   it("reports invalid routes pattern", async () => {
     const result = await run('import { routes } from "jsmacro";\nconst x = routes(1);', { routes });
     expect(result.diagnostics.some((d: any) => d.code === "JSM/001")).toBe(true);
+  });
+
+  it("exercises context helpers", async () => {
+    const helper = defineMacro({
+      id: "@test/helper",
+      kind: "call",
+      expand(ctx) {
+        ctx.optimize(ctx.ast.literal(1));
+        ctx.resolveMacro("helper");
+        ctx.resolveMacro("missing");
+        ctx.evaluate(ctx.ast.literal(1));
+        return ctx.quote`1`;
+      },
+    });
+    const result = await run('import { helper } from "jsmacro";\nconst x = helper();', { helper });
+    expect(result.diagnostics.filter((d: any) => d.level === "error")).toEqual([]);
   });
 
   it("reports invalid match scrutinee", async () => {

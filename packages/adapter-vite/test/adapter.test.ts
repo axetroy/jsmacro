@@ -33,6 +33,50 @@ describe("vite adapter", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it("returns null for excluded files", async () => {
+    const root = join(tmpdir(), `jsmacro-vite-excluded-${Date.now()}`);
+    mkdirSync(root, { recursive: true });
+    const configPath = join(root, "jsmacro.config.js");
+    writeFileSync(configPath, "export default { macros: {}, cache: { enabled: false } };\n");
+    const plugin = jsmacro({ configFile: configPath, include: ["**/*.ts"] });
+    const result = await plugin.transform("const value = 1;", join(root, "src", "app.js"));
+    expect(result).toBeNull();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("throws on compile errors", async () => {
+    const root = join(tmpdir(), `jsmacro-vite-error-${Date.now()}`);
+    mkdirSync(root, { recursive: true });
+    const configPath = join(root, "jsmacro.config.js");
+    writeFileSync(configPath, "export default { macros: {}, cache: { enabled: false } };\n");
+    const sourcePath = join(root, "src", "app.js");
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(sourcePath, "const value = ;\n");
+    const plugin = jsmacro({ configFile: configPath });
+    await expect(plugin.transform("const value = ;", sourcePath)).rejects.toThrow();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("invalidates modules without invalidateAll", () => {
+    const root = join(tmpdir(), `jsmacro-vite-invalidate-${Date.now()}`);
+    mkdirSync(root, { recursive: true });
+    const configPath = join(root, "jsmacro.config.js");
+    writeFileSync(configPath, "export default { macros: {}, cache: { enabled: false } };\n");
+    const plugin = jsmacro({ configFile: configPath, hmr: true });
+    const server = {
+      moduleGraph: {
+        idToModuleMap: new Map([["a", { id: "a" }]]),
+        invalidateModule: () => undefined,
+      },
+      watcher: { add: () => undefined, on: () => undefined },
+    } as any;
+    plugin.configureServer?.(server);
+    const modules = plugin.handleHotUpdate?.({ file: configPath, server });
+    expect(Array.isArray(modules)).toBe(true);
+    expect((modules as any[]).length).toBe(1);
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it("transforms included files", async () => {
     const root = join(tmpdir(), `jsmacro-vite-transform-${Date.now()}`);
     mkdirSync(root, { recursive: true });
