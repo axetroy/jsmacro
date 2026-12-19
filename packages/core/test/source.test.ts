@@ -18,7 +18,13 @@ describe("source api", () => {
 
   it("builds source maps", () => {
     const builder = new SourceMapBuilderImpl("out.js");
-    builder.addMapping({ line: 1, column: 0 }, { sourceId: "src.js", line: 2, column: 1, start: 0, end: 0 } as any);
+    builder.addMapping({ line: 1, column: 0 }, {
+      sourceId: "src.js",
+      line: 2,
+      column: 1,
+      start: 0,
+      end: 0,
+    } as any);
     expect(builder.mappingCount()).toBe(1);
     expect(builder.toString()).toContain("mappings");
   });

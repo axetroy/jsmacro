@@ -25,7 +25,12 @@ import type { ParserAdapter, ParsedInput } from "./parser.js";
 import { MacroRegistry, flattenMacrosConfig } from "./registry.js";
 import { ModuleResolver } from "./resolver.js";
 import { Expander } from "./expander.js";
-import { MetadataStore, ScopedMetadataStore, SharedStateStore, parseStateDependency } from "./state.js";
+import {
+  MetadataStore,
+  ScopedMetadataStore,
+  SharedStateStore,
+  parseStateDependency,
+} from "./state.js";
 import { UniqueIdGenerator } from "../ast/factory.js";
 import { createSourceAPI, SourceMapBuilderImpl } from "./source.js";
 import { CodeGenerator } from "./codegen.js";

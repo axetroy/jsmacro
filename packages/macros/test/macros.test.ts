@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compile, defineMacro } from "@jsmacro/core";
+import { compile } from "@jsmacro/core";
 import { createParserAdapter } from "@jsmacro/parser-estree";
 import { builtinMacros } from "../src/index.js";
 
@@ -25,8 +25,18 @@ describe("official macros", () => {
     const result = await compile({
       projectRoot: process.cwd(),
       parser,
-      config: { macros: { json: builtinMacros.json }, mode: "production", cache: { enabled: false } },
-      inputs: [{ path: "src/app.js", sourceId: "src/app.js", text: `import { json } from "jsmacro";\nconst value = json({ a: 1 });` }],
+      config: {
+        macros: { json: builtinMacros.json },
+        mode: "production",
+        cache: { enabled: false },
+      },
+      inputs: [
+        {
+          path: "src/app.js",
+          sourceId: "src/app.js",
+          text: `import { json } from "jsmacro";\nconst value = json({ a: 1 });`,
+        },
+      ],
     });
     expect(result.diagnostics.filter((d) => d.level === "error")).toEqual([]);
     expect(result.files[0]?.code).toContain("a: 1");

@@ -148,7 +148,9 @@ describe("match macro branches", () => {
 
 describe("macro error branches", () => {
   it("prodOnly() reports invalid arguments", async () => {
-    const result = await build(`import { prodOnly } from "jsmacro";\nconst value = prodOnly(42);\n`);
+    const result = await build(
+      `import { prodOnly } from "jsmacro";\nconst value = prodOnly(42);\n`,
+    );
     expect(result.diagnostics.some((d) => d.code === "JSM/001")).toBe(true);
   });
 

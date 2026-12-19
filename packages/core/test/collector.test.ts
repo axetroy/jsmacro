@@ -17,7 +17,13 @@ describe("diagnostics", () => {
 
   it("scopes diagnostics per file", () => {
     const collector = new DiagnosticCollector();
-    const scope = collector.scope("a.js", { sourceId: "a.js", start: 0, end: 0, line: 1, column: 0 } as any);
+    const scope = collector.scope("a.js", {
+      sourceId: "a.js",
+      start: 0,
+      end: 0,
+      line: 1,
+      column: 0,
+    } as any);
     scope.info("I", "info");
     expect(scope.list().length).toBe(1);
     expect(collector.list().length).toBe(1);

@@ -106,7 +106,7 @@ export class MetadataStore implements MacroMetadataAPI {
 
   constructor(private readonly defaultFileIndex = -1) {}
 
-  private visibleEntries(key: string, fileIndex: number): Map<number, unknown> | undefined {
+  private visibleEntries(key: string, _fileIndex: number): Map<number, unknown> | undefined {
     const entries = this.store.get(key);
     if (!entries) return undefined;
     return entries;

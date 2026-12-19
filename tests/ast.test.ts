@@ -97,8 +97,12 @@ describe("evaluation branches", () => {
   it("evaluates unary, binary, logical and member expressions", () => {
     const factory = createASTFactory({ macroId, span });
     expect(evaluateExpression(factory.unary("-", factory.literal(5))).value).toBe(-5);
-    expect(evaluateExpression(factory.binary(">", factory.literal(2), factory.literal(1))).value).toBe(true);
-    expect(evaluateExpression(factory.logical("||", factory.literal(0), factory.literal(7))).value).toBe(7);
+    expect(
+      evaluateExpression(factory.binary(">", factory.literal(2), factory.literal(1))).value,
+    ).toBe(true);
+    expect(
+      evaluateExpression(factory.logical("||", factory.literal(0), factory.literal(7))).value,
+    ).toBe(7);
     const obj = factory.object([
       {
         type: "Property",
@@ -127,14 +131,19 @@ describe("scope index", () => {
     const parser = createParserAdapter();
     const program = parser.parse(
       `function f(x) { let y = 1; for (let i = 0; i < 2; i++) { const z = i; } try {} catch (e) {} class C {} }`,
-      { sourceId: "t.js", filePath: "t.js", sourceType: "module", plugins: [], config: {} as never },
+      {
+        sourceId: "t.js",
+        filePath: "t.js",
+        sourceType: "module",
+        plugins: [],
+        config: {} as never,
+      },
     );
     const index = new ScopeIndex(program);
     expect(index.root).toBeDefined();
     expect(index.isShadowed("x", index.root)).toBe(false);
   });
 });
-
 
 describe("Quote API extras", () => {
   const quote = createQuote({
@@ -164,7 +173,7 @@ describe("Quote API extras", () => {
       plugins: [],
     });
     try {
-      q`${{ type: "Literal", value: 1, context: "statement" } as any}`;
+      void q`${{ type: "Literal", value: 1, context: "statement" } as any}`;
     } catch {
       // may throw
     }
