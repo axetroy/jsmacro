@@ -16,7 +16,7 @@ export const css = defineMacro({
     }
     return ctx.ast.templateLiteral(
       input.quasis.map((quasi) => quasi.raw),
-      input.expressions as never,
+      input.expressions,
     );
   },
 });

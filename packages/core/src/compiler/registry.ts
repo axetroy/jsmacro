@@ -1,6 +1,7 @@
 import semver from "semver";
 import type {
   CompilerPlugin,
+  CompileEnv,
   DiagnosticAPI,
   KindHandler,
   MacroDefinition,
@@ -364,7 +365,7 @@ export class MacroRegistry {
         this.diagnostics,
         plugin.name,
         "onConfig",
-        () => hooks.onConfig!(current, env as never),
+        () => hooks.onConfig!(current, env as CompileEnv),
         "<config>",
       );
       if (result.ok) current = result.value;

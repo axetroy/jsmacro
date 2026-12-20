@@ -1,6 +1,5 @@
-import { dirname, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { compile, matchGlob } from "@jsmacro/core";
+import { resolve } from "node:path";
+import { loadAdapterConfig, isAdapterIncluded, compileAdapterFile } from "@jsmacro/core";
 import { createParserAdapter } from "@jsmacro/parser-estree";
 import type { JSMacroConfig } from "@jsmacro/core";
 
@@ -35,24 +34,14 @@ export default function jsmacro(options: RollupJSMacroOptions = {}): RollupPlugi
 
   const ensureConfig = async () => {
     if (loaded) return loaded;
-    const mod = (await import(`${pathToFileURL(configPath).href}?t=${Date.now()}`)) as {
-      default?: JSMacroConfig;
-    };
-    loaded = { config: mod.default ?? {}, root: dirname(configPath) };
+    loaded = await loadAdapterConfig(configPath);
     return loaded;
   };
 
   const isMacroSource = (source: string, config: JSMacroConfig): boolean =>
     source === "jsmacro" || (config.aliases ?? []).includes(source);
 
-  const isIncluded = (id: string): boolean => {
-    const path = id.split("?")[0]!;
-    if (path.includes("node_modules")) return false;
-    const relativePath = relative(process.cwd(), path).replace(/\\/g, "/");
-    return include.some(
-      (pattern) => matchGlob(pattern, path.replace(/\\/g, "/")) || matchGlob(pattern, relativePath),
-    );
-  };
+  const isIncluded = (id: string): boolean => isAdapterIncluded(id, include);
 
   return {
     name: "@jsmacro/adapter-rollup",
@@ -75,20 +64,16 @@ export default function jsmacro(options: RollupJSMacroOptions = {}): RollupPlugi
       this.addWatchFile?.(configPath);
       const { config, root } = await ensureConfig();
       const absolute = id.split("?")[0]!;
-      const path = relative(root, absolute).replace(/\\/g, "/");
-      const result = await compile({
-        projectRoot: root,
+      const compiled = await compileAdapterFile({
+        root,
         config,
         parser: createParserAdapter(),
-        inputs: [{ path: path || absolute, sourceId: absolute, text: code }],
+        absolute,
+        code,
       });
-      const output = result.files[0];
-      if (!output?.code || result.diagnostics.some((diagnostic) => diagnostic.level === "error")) {
-        throw new Error(result.report || `JSMacro 编译失败: ${path}`);
-      }
       return {
-        code: output.code,
-        map: output.sourceMap ? JSON.parse(output.sourceMap) : null,
+        code: compiled.code,
+        map: compiled.sourceMap ? JSON.parse(compiled.sourceMap) : null,
       };
     },
   };

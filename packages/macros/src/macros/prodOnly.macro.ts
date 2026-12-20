@@ -13,7 +13,7 @@ export const prodOnly = defineMacro({
       });
     }
     return ctx.config.mode === "production"
-      ? ctx.ast.call(fn as never, [])
+      ? ctx.ast.call(fn, [])
       : ctx.ast.identifier("undefined");
   },
 });

@@ -23,14 +23,7 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "html"],
       include: ["packages/*/src/**/*.ts", "packages/*/src/**/*.js"],
-      exclude: [
-        "**/node_modules/**",
-        "**/dist/**",
-        "examples/**",
-        "packages/cli/**",
-        "packages/adapter-rollup/**",
-        "packages/adapter-webpack/**",
-      ],
+      exclude: ["**/node_modules/**", "**/dist/**", "examples/**", "packages/cli/**"],
       thresholds: {
         lines: 90,
         branches: 90,

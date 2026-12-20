@@ -239,7 +239,7 @@ function parsePackageLock(text: string): Map<string, Set<string>> {
   try {
     data = JSON.parse(text) as typeof data;
   } catch {
-    return out;
+    throw new Error("invalid lockfile JSON");
   }
   if (data.packages && typeof data.packages === "object") {
     const marker = "node_modules/";

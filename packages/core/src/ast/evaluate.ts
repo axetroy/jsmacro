@@ -105,7 +105,7 @@ function literalValue(node: ASTNode): Evaluated {
     try {
       switch (node.operator) {
         case "+":
-          return (left as never) + (right as never);
+          return (left as number) + (right as number);
         case "-":
           return (left as number) - (right as number);
         case "*":
@@ -125,13 +125,13 @@ function literalValue(node: ASTNode): Evaluated {
         case "!==":
           return (left as unknown) !== (right as unknown);
         case "<":
-          return (left as never) < (right as never);
+          return (left as number | bigint | string) < (right as number | bigint | string);
         case "<=":
-          return (left as never) <= (right as never);
+          return (left as number | bigint | string) <= (right as number | bigint | string);
         case ">":
-          return (left as never) > (right as never);
+          return (left as number | bigint | string) > (right as number | bigint | string);
         case ">=":
-          return (left as never) >= (right as never);
+          return (left as number | bigint | string) >= (right as number | bigint | string);
         case "&":
           return (left as number) & (right as number);
         case "|":

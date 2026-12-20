@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import * as espree from "espree";
 import { dirname, resolve } from "node:path";
 import type { ASTNode, DiagnosticAPI, SourceFile } from "../types/index.js";
 import { isNode } from "../ast/traverse.js";
@@ -246,15 +247,19 @@ export function buildDependencyGraph(
  */
 export function invalidate(change: ChangeEvent, graph: DependencyGraph): Set<string> {
   const invalidated = new Set<string>();
+  const reverse = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    const dependents = reverse.get(edge.to);
+    if (dependents) dependents.push(edge.from);
+    else reverse.set(edge.to, [edge.from]);
+  }
   const queue = [change.targetNodeId];
   while (queue.length > 0) {
     const nodeId = queue.shift()!;
     if (invalidated.has(nodeId)) continue;
     invalidated.add(nodeId);
-    for (const edge of graph.edges) {
-      if (edge.to === nodeId && !invalidated.has(edge.from)) {
-        queue.push(edge.from);
-      }
+    for (const dependent of reverse.get(nodeId) ?? []) {
+      if (!invalidated.has(dependent)) queue.push(dependent);
     }
   }
   return invalidated;
@@ -346,8 +351,64 @@ export interface ModuleClosure {
 
 const MODULE_EXTENSIONS = [".js", ".mjs", ".cjs", ".json"];
 
+function addSpecifier(specifiers: Set<string>, value: unknown): void {
+  if (typeof value === "string" && value.trim() !== "") specifiers.add(value.trim());
+}
+
+function collectSpecifiersFromAst(node: unknown, specifiers: Set<string>): void {
+  if (!node || typeof node !== "object") return;
+  const record = node as Record<string, unknown>;
+  if (
+    record.type === "ImportDeclaration" ||
+    record.type === "ExportNamedDeclaration" ||
+    record.type === "ExportAllDeclaration"
+  ) {
+    addSpecifier(specifiers, (record.source as { value?: unknown } | undefined)?.value);
+  }
+  if (record.type === "ImportExpression") {
+    addSpecifier(specifiers, (record.source as { value?: unknown } | undefined)?.value);
+  }
+  if (record.type === "CallExpression") {
+    const callee = record.callee as { type?: string; name?: string } | undefined;
+    if (callee?.type === "Identifier" && callee.name === "require") {
+      const arg = (record.arguments as unknown[] | undefined)?.[0] as
+        { value?: unknown } | undefined;
+      addSpecifier(specifiers, arg?.value);
+    }
+    if (callee?.type === "Import") {
+      const arg = (record.arguments as unknown[] | undefined)?.[0] as
+        { value?: unknown } | undefined;
+      addSpecifier(specifiers, arg?.value);
+    }
+  }
+  for (const value of Object.values(record)) {
+    if (Array.isArray(value)) {
+      for (const item of value) collectSpecifiersFromAst(item, specifiers);
+    } else if (value && typeof value === "object") {
+      collectSpecifiersFromAst(value, specifiers);
+    }
+  }
+}
+
 function scanImportSpecifiers(source: string): string[] {
   const specifiers = new Set<string>();
+  const parseOptions = [
+    { sourceType: "module" as const, ecmaFeatures: { jsx: true } },
+    { sourceType: "script" as const, ecmaFeatures: { jsx: true } },
+  ];
+  for (const options of parseOptions) {
+    try {
+      const ast = espree.parse(source, {
+        ecmaVersion: "latest",
+        sourceType: options.sourceType,
+        ecmaFeatures: options.ecmaFeatures,
+      });
+      collectSpecifiersFromAst(ast, specifiers);
+      return [...specifiers];
+    } catch {
+      // Try the next parser mode or fall back to the legacy regex scanner.
+    }
+  }
   const patterns = [
     /(?:^|[^\w$])(?:import|export)\s+(?:[^"'`;]*?\s+from\s+)?["']([^"']+)["']/g,
     /(?:^|[^\w$])require\s*\(\s*["']([^"']+)["']\s*\)/g,

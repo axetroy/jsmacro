@@ -517,7 +517,9 @@ export class DebugController {
       destroy?: () => void;
     };
     try {
-      consumer = (await new SourceMapConsumer(raw as never)) as unknown as typeof consumer;
+      consumer = (await new SourceMapConsumer(
+        raw as unknown as import("source-map").RawSourceMap,
+      )) as unknown as typeof consumer;
     } catch {
       return { file: key, mappings: [] };
     }

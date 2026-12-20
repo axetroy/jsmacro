@@ -9,6 +9,9 @@ import type {
   MacroCall,
   MacroCallCandidate,
   MacroInput,
+  MacroInputOf,
+  MacroKind,
+  MacroOutput,
   MacroOutputObject,
   MacroTraceEntry,
   ScopeRef,
@@ -120,7 +123,7 @@ export class Expander {
       invoke: (macroId, input, options) =>
         this.invoke({ ...call, chain: [...call.chain] }, macroId, input, options),
     });
-    const value = definition.cacheKey(ctx, call.input as never);
+    const value = definition.cacheKey(ctx, call.input as MacroInputOf<MacroKind>);
     const resolved = isThenable(value) ? await value : value;
     return String(resolved);
   }
@@ -197,7 +200,7 @@ export class Expander {
           span: input.span,
           expansionChain: [...caller.chain, macroId],
         },
-      ) as never;
+      );
     }
     return {
       ast: output.ast[0],
@@ -208,7 +211,7 @@ export class Expander {
   /** Discover macro calls reachable from a macro's input (inner calls). */
   private async discoverIn(input: MacroInput): Promise<MacroCall[]> {
     const out: MacroCall[] = [];
-    for (const [key, value] of Object.entries(input as unknown as Record<string, unknown>)) {
+    for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
       if (key === "node" || key === "macro" || key === "span" || key === "scope") continue;
       if (isNode(value))
         out.push(
@@ -506,7 +509,7 @@ export class Expander {
         outputValue = isThenable(raw) ? await raw : raw;
       }
       duration = Date.now() - runStartedAt;
-      let normalized = normalizeOutput(outputValue as never);
+      let normalized = normalizeOutput(outputValue as MacroOutput);
 
       for (const { plugin, hooks } of this.registry.hookList) {
         if (!hooks.onExpand) continue;

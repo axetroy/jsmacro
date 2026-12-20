@@ -10,6 +10,8 @@ import type {
   JSMacroConfig,
   MacroArtifact,
   MacroDefinition,
+  Program,
+  MacroRuntimeLike,
   MacroTraceEntry,
   ResolvedConfig,
   SourceFile,
@@ -287,24 +289,32 @@ export async function compile(options: CompileOptions): Promise<CompileResult> {
     registry.registerPlugins(config.plugins);
   }
 
+  const emptyProgram: Program = {
+    type: "Program",
+    body: [],
+    sourceType: "module",
+    context: "program",
+    origin: { kind: "synthetic", macroId: "" },
+    span: { sourceId: "", start: 0, end: 0, line: 1, column: 0 },
+  };
   const sourceFiles: SourceFile[] = options.inputs.map((input) => ({
     path: input.path,
     sourceId: input.sourceId ?? input.path,
     text: input.text,
-    ast: undefined as never,
+    ast: emptyProgram,
     hash: sha256(input.text),
   }));
 
   const baseEnv = {
     registry,
-    runtime: { run: runMacro as never },
+    runtime: { run: runMacro as MacroRuntimeLike["run"] },
     sourceFiles,
     diagnostics,
     sourceMap: new SourceMapBuilderImpl("<project>"),
     source: createSourceAPI(
       projectRoot,
       sourceFiles[0] ??
-        ({ path: "", sourceId: "", text: "", ast: undefined as never, hash: "" } as SourceFile),
+        ({ path: "", sourceId: "", text: "", ast: emptyProgram, hash: "" } as SourceFile),
     ),
     config,
     meta,
@@ -319,7 +329,7 @@ export async function compile(options: CompileOptions): Promise<CompileResult> {
     await debug.waitForStart({ file: options.inputs[0]?.path });
   }
 
-  config = resolveConfig(await registry.applyConfigHooks(config, baseEnv as never));
+  config = resolveConfig(await registry.applyConfigHooks(config, baseEnv as CompileEnv));
   baseEnv.config = config;
 
   // Stage 1/4: config + registry. Packages register topologically before the
@@ -425,7 +435,9 @@ export async function compile(options: CompileOptions): Promise<CompileResult> {
         body: [],
         sourceType,
         span: parseSpan(error),
-      } as never;
+        context: "program",
+        origin: { kind: "synthetic", macroId: "" },
+      };
       fileDiagnostics.report({
         code: "JS0017",
         level: "error",
@@ -442,7 +454,7 @@ export async function compile(options: CompileOptions): Promise<CompileResult> {
         fileDiagnostics,
         plugin.name,
         "onParse",
-        () => hooks.onParse!({ ...file, ast: program }, baseEnv as never),
+        () => hooks.onParse!({ ...file, ast: program }, baseEnv as CompileEnv),
         file.path,
       );
       if (outcome.ok && isNodeLike(outcome.value)) {
@@ -455,7 +467,14 @@ export async function compile(options: CompileOptions): Promise<CompileResult> {
   // Stage 1–5 (collect phase): program hooks run before any file is transformed.
   state.seed(projectIdentity.name, undefined);
   await registry.runProgramStart({
-    program: sourceFiles[0]?.ast ?? ({ type: "Program", body: [], sourceType: "module" } as never),
+    program: sourceFiles[0]?.ast ?? {
+      type: "Program",
+      body: [],
+      sourceType: "module",
+      context: "program",
+      origin: { kind: "synthetic", macroId: "" },
+      span: { sourceId: "", start: 0, end: 0, line: 1, column: 0 },
+    },
     sourceFiles,
     phase: "collect",
     state: state.view(projectIdentity.name, "collect"),
@@ -815,7 +834,14 @@ export async function compile(options: CompileOptions): Promise<CompileResult> {
 
   // Stage 10: emit program hooks and plugin hooks.
   await registry.runProgramEnd({
-    program: sourceFiles[0]?.ast ?? ({ type: "Program", body: [], sourceType: "module" } as never),
+    program: sourceFiles[0]?.ast ?? {
+      type: "Program",
+      body: [],
+      sourceType: "module",
+      context: "program",
+      origin: { kind: "synthetic", macroId: "" },
+      span: { sourceId: "", start: 0, end: 0, line: 1, column: 0 },
+    },
     sourceFiles,
     phase: "emit",
     state: state.view(projectIdentity.name, "emit"),
@@ -831,9 +857,16 @@ export async function compile(options: CompileOptions): Promise<CompileResult> {
       "onEmit",
       () =>
         hooks.onEmit!(
-          sourceFiles[0]?.ast ?? ({ type: "Program", body: [] } as never),
+          sourceFiles[0]?.ast ?? {
+            type: "Program",
+            body: [],
+            sourceType: "module",
+            context: "program",
+            origin: { kind: "synthetic", macroId: "" },
+            span: { sourceId: "", start: 0, end: 0, line: 1, column: 0 },
+          },
           artifacts,
-          baseEnv as never,
+          baseEnv as CompileEnv,
         ),
       "<emit>",
     );

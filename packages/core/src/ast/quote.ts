@@ -97,7 +97,7 @@ export function createQuote(options: QuoteOptions): QuoteAPI {
       filePath: options.sourceId,
       sourceType: "module",
       plugins: options.plugins,
-      config: {} as never,
+      config: {},
     });
 
   const make = (

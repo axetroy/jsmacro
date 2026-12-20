@@ -80,7 +80,7 @@ export const sql = defineMacro<"tagged", SqlOptions>({
 
     return ctx.ast.object([
       property(ctx, "text", ctx.ast.literal(text)),
-      property(ctx, "values", ctx.ast.array(input.expressions as never)),
+      property(ctx, "values", ctx.ast.array(input.expressions)),
     ]);
   },
 });

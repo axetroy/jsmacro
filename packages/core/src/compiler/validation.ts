@@ -194,7 +194,7 @@ export class Validator {
     let ok = true;
 
     const inputNodes: ASTNode[] = [];
-    const input = call.input as unknown as Record<string, unknown>;
+    const input = call.input as Record<string, unknown>;
     for (const value of Object.values(input)) {
       if (isNode(value)) inputNodes.push(value);
       else if (Array.isArray(value)) {
@@ -340,17 +340,59 @@ export function validateNoResidualMacros(
       ok = false;
     }
   }
-  for (const node of collectNodes(program, (candidate) => candidate.type === "Identifier")) {
-    if (bindingNames.has(String(node.name))) {
-      diagnostics.report({
-        code: "JS0601",
-        level: "error",
-        message: `输出中残留宏绑定引用 "${String(node.name)}"`,
-        file,
-        span: node.span,
-      });
-      ok = false;
+  const macroImportNodesSet = new Set(macroImportNodes);
+  const isInsideMacroImport = (target: ASTNode): boolean => {
+    for (const importNode of macroImportNodesSet) {
+      if (collectNodes(importNode, (candidate) => candidate === target).length > 0) return true;
     }
-  }
+    return false;
+  };
+  const isDeclarationName = (target: ASTNode, parent?: ASTNode): boolean => {
+    if (!parent) return false;
+    if (parent.type === "VariableDeclarator" && parent.id === target) return true;
+    if (
+      (parent.type === "FunctionDeclaration" ||
+        parent.type === "FunctionExpression" ||
+        parent.type === "ClassDeclaration") &&
+      parent.id === target
+    )
+      return true;
+    return false;
+  };
+  const visit = (node: ASTNode, parent?: ASTNode): void => {
+    if (isNode(node) === false) return;
+    if (node.type === "Identifier" && bindingNames.has(String(node.name))) {
+      if (
+        !isInsideMacroImport(node) &&
+        !isPropertyPosition(program, node) &&
+        !isDeclarationName(node, parent)
+      ) {
+        diagnostics.report({
+          code: "JS0601",
+          level: "error",
+          message: `输出中残留宏绑定引用 "${String(node.name)}"`,
+          file,
+          span: node.span,
+        });
+        ok = false;
+      }
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (
+        key === "loc" ||
+        key === "span" ||
+        key === "origin" ||
+        key === "metadata" ||
+        key === "comments"
+      )
+        continue;
+      if (Array.isArray(value)) {
+        for (const item of value) if (isNode(item)) visit(item, node);
+      } else if (isNode(value)) {
+        visit(value, node);
+      }
+    }
+  };
+  visit(program);
   return ok;
 }

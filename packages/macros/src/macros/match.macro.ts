@@ -62,15 +62,15 @@ export const match = defineMacro({
     const branches = [...cases.entries()].map(([key, prop]) =>
       ctx.ast.if(
         ctx.ast.binary("===", tmp, ctx.ast.literal(key)),
-        ctx.ast.block([ctx.ast.return(ctx.ast.call(prop.value as never, []))]),
+        ctx.ast.block([ctx.ast.return(ctx.ast.call(prop.value, []))]),
       ),
     );
     const terminal = fallback
-      ? ctx.ast.return(ctx.ast.call(fallback.value as never, []))
+      ? ctx.ast.return(ctx.ast.call(fallback.value, []))
       : ctx.ast.throw(ctx.ast.call(ctx.ast.identifier("Error"), [ctx.ast.literal("no match")]));
 
     const body = ctx.ast.block([
-      ctx.ast.variable("const", tmp.name, subject as never),
+      ctx.ast.variable("const", tmp.name, subject),
       ...branches,
       terminal,
     ]);

@@ -27,3 +27,4 @@ export * from "./debugger/index.js";
 export * from "./utils/hash.js";
 export * from "./utils/glob.js";
 export * from "./utils/thenable.js";
+export * from "./adapters/shared.js";

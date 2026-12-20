@@ -100,8 +100,8 @@ export class CodeGenerator {
 
   print(node: ASTNode): string {
     const generator = this.generator;
-    return astringGenerate(node as never, {
-      generator: generator as never,
+    return astringGenerate(node, {
+      generator: generator as import("astring").Generator,
       indent: "  ",
       lineEnd: "\n",
     });
@@ -119,8 +119,8 @@ export class CodeGenerator {
       return { code: this.print(program) };
     }
     const map = new SourceMapGenerator({ file: sourceId });
-    const code = astringGenerate(program as never, {
-      generator: this.generator as never,
+    const code = astringGenerate(program, {
+      generator: this.generator as import("astring").Generator,
       indent: "  ",
       lineEnd: "\n",
       sourceMap: map,

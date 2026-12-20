@@ -10,7 +10,7 @@ export const json = defineMacro({
     if (!argument) {
       return ctx.diagnostics.error("JSM/001", "json() 需要一个参数", { span: input.span });
     }
-    const result = ctx.evaluate(argument as never);
+    const result = ctx.evaluate(argument);
     if (result.kind !== "value") {
       return ctx.diagnostics.error(
         "JSM/001",
