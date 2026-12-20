@@ -1,7 +1,32 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
+
+const shims = (name: string) =>
+  fileURLToPath(new URL(`./shims/${name}.ts`, import.meta.url));
 
 export default defineConfig({
   base: "/jsmacro/",
+  vite: {
+    resolve: {
+      alias: {
+        "@jsmacro/core": new URL("../../packages/core/src/index.ts", import.meta.url).pathname,
+        "@jsmacro/parser-estree": new URL("../../packages/parser-estree/src/index.ts", import.meta.url).pathname,
+        "node:fs": shims("fs"),
+        "node:path": shims("path"),
+        "node:crypto": shims("crypto"),
+        "node:url": "url",
+        "node:async_hooks": shims("async-hooks"),
+        "node:module": shims("module"),
+        "fast-glob": shims("fast-glob"),
+        fs: shims("fs"),
+        path: shims("path"),
+        crypto: shims("crypto"),
+        url: "url",
+        async_hooks: shims("async-hooks"),
+        module: shims("module"),
+      },
+    },
+  },
   title: "jsmacro",
   description: "Compile-time macros for JavaScript",
   themeConfig: {
