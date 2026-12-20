@@ -1,6 +1,7 @@
 import { defineConfig } from "vitepress";
 
 export default defineConfig({
+  base: "/jsmacro/",
   title: "jsmacro",
   description: "Compile-time macros for JavaScript",
   themeConfig: {
