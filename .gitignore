@@ -8,3 +8,6 @@ coverage/
 npm-debug.log*
 pnpm-debug.log*
 .workbuddy
+# VitePress cache
+docs/.vitepress/cache/
+docs/.vitepress/dist/

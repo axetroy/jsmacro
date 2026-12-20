@@ -146,7 +146,7 @@ function invalidate(change: ChangeEvent, graph: DependencyGraph): Set<string> {
 
 ## 5. 与缓存层的集成
 
-失效传播结果作用于 V1 唯一的缓存层——文件编译缓存（见 [caching.md](./caching.md)）：
+失效传播结果作用于 V1 唯一的缓存层——文件编译缓存（见 [caching.md](../03-tooling/caching.md)）：
 
 | 缓存层 | 失效粒度 | 传播触发器 |
 | --- | --- | --- |
