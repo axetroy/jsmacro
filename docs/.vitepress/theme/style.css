@@ -1,0 +1,8 @@
+.playground-wide .VPContent {
+  max-width: 100% !important;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+.playground-wide .container {
+  max-width: 100% !important;
+}

@@ -47,5 +47,11 @@
     "vitepress": "^1.6.4",
     "vitest": "^2.1.8",
     "ws": "^8.23.3"
+  },
+  "dependencies": {
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/state": "^6.7.6",
+    "codemirror": "^6.0.2",
+    "monaco-editor": "^0.58.0"
   }
 }

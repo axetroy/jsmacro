@@ -7,15 +7,22 @@ const shims = (name: string) =>
 export default defineConfig({
   base: "/jsmacro/",
   vite: {
+    optimizeDeps: {
+      include: ["monaco-editor"],
+    },
     resolve: {
       alias: {
-        "@jsmacro/core": new URL("../../packages/core/src/index.ts", import.meta.url).pathname,
-        "@jsmacro/parser-estree": new URL("../../packages/parser-estree/src/index.ts", import.meta.url).pathname,
+        "@jsmacro/core": new URL("../../packages/core/src", import.meta.url).pathname,
+        "@jsmacro/parser-estree": new URL("../../packages/parser-estree/src", import.meta.url).pathname,
+        "@jsmacro/macros": new URL("../../packages/macros/src", import.meta.url).pathname,
         "node:fs": shims("fs"),
         "node:path": shims("path"),
         "node:crypto": shims("crypto"),
         "node:url": "url",
         "node:async_hooks": shims("async-hooks"),
+        "node:http": shims("http"),
+        "node:net": shims("net"),
+        "node:readline": shims("readline"),
         "node:module": shims("module"),
         "fast-glob": shims("fast-glob"),
         fs: shims("fs"),
@@ -23,6 +30,9 @@ export default defineConfig({
         crypto: shims("crypto"),
         url: "url",
         async_hooks: shims("async-hooks"),
+        http: shims("http"),
+        net: shims("net"),
+        readline: shims("readline"),
         module: shims("module"),
       },
     },
