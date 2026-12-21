@@ -89,6 +89,11 @@ export class Expander {
     return this.plannedCalls;
   }
 
+  /** True when the node is a macro call whose expansion failed. */
+  isFailed(node: ASTNode): boolean {
+    return this.failed.has(node);
+  }
+
   async run(): Promise<ExpansionResult> {
     const queue = this.plannedCalls ?? (await this.plan());
     while (queue.length > 0) {
@@ -602,19 +607,27 @@ export class Expander {
       debug?.emitMacroEnd(debugCall, depth, normalized.ast, duration);
       return normalized;
     } catch (error) {
-      if (error instanceof MacroFatalError) {
+      // Runtime wraps thrown errors in MacroExecutionError; unwrap so fatal
+      // diagnostics from ctx.diagnostics.error() are not reported as JS0102.
+      const cause = error instanceof MacroExecutionError ? error.cause : error;
+      const fatal =
+        error instanceof MacroFatalError
+          ? error
+          : cause instanceof MacroFatalError
+            ? cause
+            : undefined;
+      if (fatal) {
         this.failed.add(call.node);
-        debug?.emitMacroError(debugCall, depth, error.diagnostic?.message ?? error.message);
+        debug?.emitMacroError(debugCall, depth, fatal.diagnostic?.message ?? fatal.message);
         return { ast: [], artifacts: [] };
       }
-      const detail = error instanceof MacroExecutionError ? error.cause : error;
       this.report(
         "JS0102",
-        `宏 "${call.macroId}" 执行失败: ${detail instanceof Error ? detail.message : String(detail)}`,
+        `宏 "${call.macroId}" 执行失败: ${cause instanceof Error ? cause.message : String(cause)}`,
         call,
       );
       this.failed.add(call.node);
-      debug?.emitMacroError(debugCall, depth, detail);
+      debug?.emitMacroError(debugCall, depth, cause);
       return { ast: [], artifacts: [] };
     } finally {
       debug?.leaveCall(debugCall);

@@ -326,6 +326,7 @@ export function validateNoResidualMacros(
   bindingNames: ReadonlySet<string>,
   diagnostics: DiagnosticAPI,
   file: string,
+  skip?: (node: ASTNode) => boolean,
 ): boolean {
   let ok = true;
   for (const node of macroImportNodes) {
@@ -361,6 +362,7 @@ export function validateNoResidualMacros(
   };
   const visit = (node: ASTNode, parent?: ASTNode): void => {
     if (isNode(node) === false) return;
+    if (skip?.(node)) return;
     if (node.type === "Identifier" && bindingNames.has(String(node.name))) {
       if (
         !isInsideMacroImport(node) &&

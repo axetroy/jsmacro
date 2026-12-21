@@ -39,6 +39,6 @@ describe("official macros", () => {
       ],
     });
     expect(result.diagnostics.filter((d) => d.level === "error")).toEqual([]);
-    expect(result.files[0]?.code).toContain("a: 1");
+    expect(result.files[0]?.code).toContain('const value = "{\\"a\\":1}";');
   });
 });

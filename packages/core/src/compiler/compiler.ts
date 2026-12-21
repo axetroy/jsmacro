@@ -739,6 +739,9 @@ export async function compile(options: CompileOptions): Promise<CompileResult> {
       const scanRefs = (node: unknown): void => {
         if (!isNode(node)) return;
         if (resolution.macroImportNodes.has(node)) return;
+        // Calls that failed preserve their original node; ignore them here so
+        // they do not produce JS0012/JS0601 noise on top of the macro diagnostic.
+        if (expander.isFailed(node)) return;
         if (node.type === "Identifier" && importIdentifiers.has(String(node.name))) {
           remainingRefs.add(String(node.name));
         }
@@ -770,7 +773,14 @@ export async function compile(options: CompileOptions): Promise<CompileResult> {
       optimizer.eliminateDeadBranches(file.ast);
 
       const bindingNames = new Set(importIdentifiers);
-      validateNoResidualMacros(file.ast, new Set(), bindingNames, fileDiagnostics, file.path);
+      validateNoResidualMacros(
+        file.ast,
+        new Set(),
+        bindingNames,
+        fileDiagnostics,
+        file.path,
+        (node) => expander.isFailed(node),
+      );
 
       const failed = hadGlobalErrors || fileDiagnostics.hasErrors();
       let emitted: { code: string; sourceMap?: string } = { code: "" };

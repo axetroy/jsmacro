@@ -35,7 +35,7 @@
 
 ### 2.1 `json()`
 
-将编译期已知的 JSON 兼容数据生成为内联字面量，避免运行时 `JSON.parse`。
+将编译期已知的 JSON 兼容数据序列化为 JSON 字符串字面量，避免运行时 `JSON.stringify`。
 
 **调用形式：** `json(data)`（`kind: "call"`）
 
@@ -48,7 +48,7 @@
 const cfg = json({ api: "https://example.com", timeout: 5000 });
 
 // 输出
-const cfg = { api: "https://example.com", timeout: 5000 };
+const cfg = '{"api":"https://example.com","timeout":5000}';
 ```
 
 **缓存：** 默认缓存；输入若含非字面量表达式（如变量引用、函数调用），报 `JSM/001` 并保留原调用。

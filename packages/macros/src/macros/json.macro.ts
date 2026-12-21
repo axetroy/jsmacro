@@ -1,7 +1,6 @@
 import { defineMacro } from "jsmacro";
-import { valueToAst } from "./utils.js";
 
-/** `json(value)`: inline a compile-time literal value. */
+/** `json(value)`: serialize a compile-time literal to a JSON string literal. */
 export const json = defineMacro({
   id: "@jsmacro/macros/json",
   kind: "call",
@@ -14,11 +13,24 @@ export const json = defineMacro({
     if (result.kind !== "value") {
       return ctx.diagnostics.error(
         "JSM/001",
-        "json() 的参数必须是纯字面量（对象/数组/字符串/数字/布尔/null）",
+        "json() 的参数必须是 JSON 兼容的字面量（对象/数组/字符串/数字/布尔/null）",
         { span: input.span, hint: result.reason },
       );
     }
-    return valueToAst(ctx, result.value!);
+    let serialized: string | undefined;
+    try {
+      serialized = JSON.stringify(result.value);
+    } catch {
+      serialized = undefined;
+    }
+    if (serialized === undefined) {
+      return ctx.diagnostics.error(
+        "JSM/001",
+        "json() 的参数必须是 JSON 兼容的字面量（对象/数组/字符串/数字/布尔/null）",
+        { span: input.span },
+      );
+    }
+    return ctx.ast.literal(serialized);
   },
 });
 

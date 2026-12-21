@@ -84,4 +84,22 @@ describe("compiler pipeline", () => {
     expect(result.diagnostics.some((d) => d.code === "JS0102")).toBe(true);
     expect(result.files[0]!.failed).toBe(true);
   });
+
+  it("reports only the macro diagnostic when a macro calls ctx.diagnostics.error()", async () => {
+    const invalid = defineMacro({
+      id: "test/invalid",
+      kind: "call" as const,
+      expand(ctx, input) {
+        return ctx.diagnostics.error("TEST/001", "invalid input", { span: input.span });
+      },
+    });
+    const result = await build(
+      `import { invalid } from "jsmacro";\nconst x = invalid();\n`,
+      { macros: { invalid }, cache: { enabled: false } },
+      process.cwd(),
+    );
+    expect(result.diagnostics.map((d) => d.code)).toEqual(["TEST/001"]);
+    expect(result.files[0]!.failed).toBe(true);
+    expect(result.files[0]!.code).toBeUndefined();
+  });
 });

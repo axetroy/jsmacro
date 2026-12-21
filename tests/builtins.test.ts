@@ -20,13 +20,14 @@ async function build(text: string, config: Record<string, unknown> = {}) {
 }
 
 describe("built-in macros", () => {
-  it("json() inlines literal data", async () => {
+  it("json() serializes literal data to a JSON string", async () => {
     const result = await build(
       `import { json } from "jsmacro";\nconst cfg = json({ api: "x", timeout: 5000 });\n`,
     );
     expect(result.diagnostics.filter((d) => d.level === "error")).toEqual([]);
-    expect(result.files[0]!.code).toContain('api: "x"');
-    expect(result.files[0]!.code).toContain("5000");
+    expect(result.files[0]!.code).toContain(
+      'const cfg = "{\\"api\\":\\"x\\",\\"timeout\\":5000}";',
+    );
   });
 
   it("match() compiles to an IIFE with a single subject binding", async () => {
